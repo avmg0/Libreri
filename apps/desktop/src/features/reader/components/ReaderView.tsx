@@ -1319,7 +1319,7 @@ function BookReader({ tab, active }: { tab: BookTab; active: boolean }) {
       {/* Toolbar */}
       <div
         className={cn(
-          "flex h-11 shrink-0 items-center gap-1 border-b bg-background px-2",
+          "flex h-11 shrink-0 items-center gap-1 border-b bg-background px-2 @container",
           focusMode && "hidden",
           immersive &&
             "absolute inset-x-0 top-0 z-40 shadow-md transition-[translate,opacity] duration-150",
@@ -1346,7 +1346,7 @@ function BookReader({ tab, active }: { tab: BookTab; active: boolean }) {
         </div>
         {isPdf && location?.pages ? (
           <form
-            className="flex items-center gap-1.5 text-muted-foreground"
+            className="flex shrink-0 items-center gap-1.5 text-muted-foreground"
             onSubmit={(e) => {
               e.preventDefault();
               goToPage();
@@ -1362,12 +1362,12 @@ function BookReader({ tab, active }: { tab: BookTab; active: boolean }) {
               title={`Go to page (${keys("reader.goToPage")})`}
               className="h-7 w-12 rounded-md border border-input bg-background px-1.5 text-center text-foreground tabular-nums outline-none placeholder:text-foreground focus:placeholder:text-muted-foreground focus-visible:border-ring"
             />
-            <span className="tabular-nums">/ {location.pages}</span>
+            <span className="whitespace-nowrap tabular-nums">/ {location.pages}</span>
           </form>
         ) : null}
         {isPdf && status === "ready" && !comparing && (
           <div
-            className="flex shrink-0 items-center rounded-md border"
+            className="hidden shrink-0 items-center rounded-md border @3xl:flex"
             role="group"
             aria-label="Zoom"
             title="Zoom: pinch, or Ctrl/⌘ + scroll"
@@ -1402,7 +1402,11 @@ function BookReader({ tab, active }: { tab: BookTab; active: boolean }) {
           </div>
         )}
         {markup.available && (
-          <div className="mr-1 flex rounded-md border p-0.5" role="radiogroup" aria-label="Mode">
+          <div
+            className="mr-1 flex shrink-0 rounded-md border p-0.5"
+            role="radiogroup"
+            aria-label="Mode"
+          >
             {(
               [
                 ["read", "Read", "Read"],
@@ -1437,7 +1441,7 @@ function BookReader({ tab, active }: { tab: BookTab; active: boolean }) {
                     }
                   }}
                   className={cn(
-                    "h-6 rounded px-2.5 text-[12.5px]",
+                    "h-6 rounded px-2.5 text-[12.5px] whitespace-nowrap",
                     on
                       ? "bg-muted font-medium text-foreground"
                       : "text-muted-foreground hover:text-foreground",
