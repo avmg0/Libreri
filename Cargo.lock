@@ -3927,6 +3927,7 @@ dependencies = [
  "chrono",
  "feed-rs",
  "htmd",
+ "libreri-helpers",
  "libreri-links",
  "quick-xml 0.42.0",
  "regex",

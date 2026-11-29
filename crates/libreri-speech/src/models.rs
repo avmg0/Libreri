@@ -1,11 +1,11 @@
 //! Whisper models: which exist, which are downloaded (per computer, in
 //! the app's data folder), downloading and removing them.
 
-use libreri_helpers::download::{self, StallReader};
+use libreri_helpers::download;
 use serde::Serialize;
-use std::io::{Read, Write};
+use std::io::Read;
 use std::path::{Path, PathBuf};
-use std::sync::atomic::{AtomicBool, Ordering};
+use std::sync::atomic::AtomicBool;
 use std::time::Duration;
 
 /// Where models come from; `{name}` is the file name.
@@ -99,13 +99,19 @@ pub fn models(dir: &Path) -> Vec<ModelInfo> {
         .collect()
 }
 
+/// Where a model is downloaded to before it is checked.
+fn staging(dir: &Path, k: &Known) -> PathBuf {
+    dir.join(format!(".{}.download", k.file))
+}
+
 /// Downloads a model. `progress` gets bytes so far and the total when
-/// known; `cancel` stops it.
+/// known; `cancel` stops it. A download stopped part-way goes on from
+/// where it was the next time.
 pub fn download(
     dir: &Path,
     id: &str,
     cancel: &AtomicBool,
-    mut progress: impl FnMut(u64, Option<u64>),
+    progress: impl FnMut(u64, Option<u64>),
 ) -> Result<PathBuf, String> {
     let k = known(id).ok_or("unknown model")?;
     std::fs::create_dir_all(dir).map_err(|e| e.to_string())?;
@@ -114,73 +120,31 @@ pub fn download(
         .replace("{name}", k.file);
     let agent: ureq::Agent = ureq::Agent::config_builder()
         .timeout_connect(Some(Duration::from_secs(20)))
-        .timeout_recv_body(Some(libreri_helpers::download::BODY_LIMIT))
+        .timeout_recv_body(Some(download::BODY_LIMIT))
         .max_redirects(8)
         .build()
         .into();
-    let res = agent.get(&url).call().map_err(|e| match e {
-        ureq::Error::StatusCode(c) => format!("the download failed (HTTP {c})"),
-        ureq::Error::HostNotFound => "the download failed; check the internet connection".into(),
-        other => format!("the download failed: {other}"),
-    })?;
-    let total = res
-        .headers()
-        .get("content-length")
-        .and_then(|v| v.to_str().ok())
-        .and_then(|v| v.parse().ok());
-    let tmp = dir.join(format!(".{}.download", k.file));
-    let mut file = std::fs::File::create(&tmp).map_err(|e| e.to_string())?;
-    let body = res
-        .into_body()
-        .into_with_config()
-        .limit(4 * 1024 * 1024 * 1024)
-        .reader();
-    let mut reader = StallReader::new(body, download::STALL, Some(cancel));
-    let mut buf = vec![0u8; 256 * 1024];
-    let mut done = 0u64;
-    let mut head = Vec::new();
-    let fail = |tmp: &Path, msg: String| {
-        let _ = std::fs::remove_file(tmp);
-        msg
-    };
-    loop {
-        if cancel.load(Ordering::SeqCst) {
-            return Err(fail(&tmp, "cancelled".into()));
-        }
-        let n = reader.read(&mut buf).map_err(|e| {
-            if download::is_cancelled(&e) {
-                fail(&tmp, "cancelled".into())
-            } else {
-                fail(&tmp, format!("the download stopped: {e}"))
-            }
-        })?;
-        if n == 0 {
-            break;
-        }
-        if head.len() < 4 {
-            head.extend_from_slice(&buf[..n.min(4)]);
-        }
-        file.write_all(&buf[..n])
-            .map_err(|e| fail(&tmp, e.to_string()))?;
-        done += n as u64;
-        progress(done, total);
-    }
-    drop(file);
+    let tmp = staging(dir, k);
+    let size = download::fetch_file(&agent, &url, &tmp, 4 << 30, Some(cancel), progress)?;
     // ggml model files start with "lmgg" (0x67676d6c, little-endian).
-    if head.get(..4) != Some(b"lmgg".as_slice()) || done < 1_000_000 {
-        return Err(fail(&tmp, "the download was not a speech model".into()));
-    }
-    if total.is_some_and(|t| t != done) {
-        return Err(fail(&tmp, "the download was cut short".into()));
+    let mut head = [0u8; 4];
+    let ok = std::fs::File::open(&tmp)
+        .and_then(|mut f| f.read_exact(&mut head))
+        .is_ok();
+    if !ok || &head != b"lmgg" || size < 1_000_000 {
+        let _ = std::fs::remove_file(&tmp);
+        return Err("the download was not a speech model".into());
     }
     let dest = dir.join(k.file);
     std::fs::rename(&tmp, &dest).map_err(|e| e.to_string())?;
     Ok(dest)
 }
 
-/// Removes a downloaded model.
+/// Removes a downloaded model, and any part of one.
 pub fn remove(dir: &Path, id: &str) -> Result<(), String> {
     let k = known(id).ok_or("unknown model")?;
+    download::discard_part(&staging(dir, k));
+    let _ = std::fs::remove_file(staging(dir, k));
     match std::fs::remove_file(dir.join(k.file)) {
         Ok(()) => Ok(()),
         Err(e) if e.kind() == std::io::ErrorKind::NotFound => Ok(()),

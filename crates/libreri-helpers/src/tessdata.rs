@@ -8,7 +8,7 @@
 //! Tesseract reads from a single folder.
 
 use serde::{Deserialize, Serialize};
-use std::io::{Read, Write};
+use std::io::Read;
 use std::path::{Path, PathBuf};
 use std::time::Duration;
 
@@ -275,11 +275,11 @@ pub fn prepare(dir: &Path, langs: &[String]) -> Result<Option<PathBuf>, String> 
 }
 
 /// Downloads one language into `dir`. `progress` gets bytes so far and the
-/// total when known.
+/// total when known. A download stopped part-way goes on from where it was.
 pub fn download(
     dir: &Path,
     code: &str,
-    mut progress: impl FnMut(u64, Option<u64>),
+    progress: impl FnMut(u64, Option<u64>),
 ) -> Result<(), String> {
     if !is_language_code(code) {
         return Err("unknown language".into());
@@ -294,44 +294,22 @@ pub fn download(
         .max_redirects(5)
         .build()
         .into();
-    let res = agent.get(&url).call().map_err(|e| match e {
-        ureq::Error::StatusCode(404) => "that language is not available".to_owned(),
-        ureq::Error::StatusCode(c) => format!("the download failed (HTTP {c})"),
-        ureq::Error::HostNotFound => "the download failed; check the internet connection".into(),
-        other => format!("the download failed: {other}"),
-    })?;
-    let total = res
-        .headers()
-        .get("content-length")
-        .and_then(|v| v.to_str().ok())
-        .and_then(|v| v.parse().ok());
     let tmp = dir.join(format!(".{code}.download"));
-    let mut file = std::fs::File::create(&tmp).map_err(|e| e.to_string())?;
-    let body = res
-        .into_body()
-        .into_with_config()
-        .limit(200 * 1024 * 1024)
-        .reader();
-    let mut reader = crate::download::StallReader::new(body, crate::download::STALL, None);
-    let mut buf = vec![0u8; 64 * 1024];
-    let mut done = 0u64;
+    let done = crate::download::fetch_file(&agent, &url, &tmp, 200 << 20, None, progress).map_err(
+        |e| {
+            if e.contains("HTTP 404") {
+                "that language is not available".to_owned()
+            } else {
+                e
+            }
+        },
+    )?;
     let mut head = Vec::new();
-    loop {
-        let n = reader.read(&mut buf).map_err(|e| {
-            let _ = std::fs::remove_file(&tmp);
-            format!("the download stopped: {e}")
-        })?;
-        if n == 0 {
-            break;
-        }
-        if head.len() < 64 {
-            head.extend_from_slice(&buf[..n.min(64)]);
-        }
-        file.write_all(&buf[..n]).map_err(|e| e.to_string())?;
-        done += n as u64;
-        progress(done, total);
-    }
-    drop(file);
+    std::fs::File::open(&tmp)
+        .map_err(|e| e.to_string())?
+        .take(64)
+        .read_to_end(&mut head)
+        .map_err(|e| e.to_string())?;
     // An HTML error page or a tiny file is not language data.
     let looks_html = head.iter().take(64).any(|&b| b == b'<')
         && String::from_utf8_lossy(&head)
@@ -349,6 +327,7 @@ pub fn remove(dir: &Path, code: &str) -> Result<(), String> {
     if !is_language_code(code) {
         return Err("unknown language".into());
     }
+    crate::download::discard_part(&dir.join(format!(".{code}.download")));
     match std::fs::remove_file(dir.join(format!("{code}.traineddata"))) {
         Err(e) if e.kind() != std::io::ErrorKind::NotFound => Err(e.to_string()),
         _ => Ok(()),
@@ -358,6 +337,7 @@ pub fn remove(dir: &Path, code: &str) -> Result<(), String> {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use std::io::Write;
 
     #[test]
     fn book_languages_map_to_codes() {

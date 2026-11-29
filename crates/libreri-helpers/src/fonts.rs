@@ -65,32 +65,20 @@ pub fn fonts(dir: &Path) -> Vec<ExtraFont> {
         .collect()
 }
 
-/// Counts bytes read, for progress.
-struct Counting<'a, R> {
-    inner: R,
-    read: u64,
-    cancel: &'a AtomicBool,
-    progress: Box<dyn FnMut(u64) + 'a>,
-}
-
-impl<R: Read> Read for Counting<'_, R> {
-    fn read(&mut self, buf: &mut [u8]) -> std::io::Result<usize> {
-        if self.cancel.load(Ordering::SeqCst) {
-            return Err(std::io::Error::other("cancelled"));
-        }
-        let n = self.inner.read(buf)?;
-        self.read += n as u64;
-        (self.progress)(self.read);
-        Ok(n)
-    }
+/// The downloaded package, kept until its font is taken out (and kept
+/// part-way when the download stops, so it can go on).
+fn package(dir: &Path) -> PathBuf {
+    dir.join("fonts")
+        .join(format!(".excalidraw-{EXCALIDRAW_VERSION}.tgz"))
 }
 
 /// Downloads a font. `progress` gets bytes so far and the download's size.
+/// A download stopped part-way goes on from where it was.
 pub fn download(
     dir: &Path,
     id: &str,
     cancel: &AtomicBool,
-    mut progress: impl FnMut(u64, Option<u64>),
+    progress: impl FnMut(u64, Option<u64>),
 ) -> Result<(), String> {
     let k = known(id).ok_or("unknown font")?;
     let url = std::env::var("LIBRERI_FONTS_URL").unwrap_or_else(|_| {
@@ -104,48 +92,30 @@ pub fn download(
         .max_redirects(8)
         .build()
         .into();
-    let res = agent.get(&url).call().map_err(|e| match e {
-        ureq::Error::StatusCode(c) => format!("the download failed (HTTP {c})"),
-        ureq::Error::HostNotFound => "the download failed; check the internet connection".into(),
-        other => format!("the download failed: {other}"),
-    })?;
-    let total: Option<u64> = res
-        .headers()
-        .get("content-length")
-        .and_then(|v| v.to_str().ok())
-        .and_then(|v| v.parse().ok());
-    let body = res
-        .into_body()
-        .into_with_config()
-        .limit(200 * 1024 * 1024)
-        .reader();
-    let reader = crate::download::StallReader::new(body, crate::download::STALL, Some(cancel));
-    let counting = Counting {
-        inner: reader,
-        read: 0,
-        cancel,
-        progress: Box::new(move |n| progress(n, total)),
-    };
+    let pkg = package(dir);
+    if !pkg.is_file() {
+        crate::download::fetch_file(&agent, &url, &pkg, 200 << 20, Some(cancel), progress)?;
+    }
     let target = folder(dir, k);
     let tmp = dir.join("fonts").join(format!(".{}.download", k.folder));
     let _ = std::fs::remove_dir_all(&tmp);
     std::fs::create_dir_all(&tmp).map_err(|e| e.to_string())?;
     let fail = |msg: String| {
         let _ = std::fs::remove_dir_all(&tmp);
+        let _ = std::fs::remove_file(&pkg);
         msg
     };
     let prefix = format!("package/dist/prod/fonts/{}/", k.folder);
-    let mut archive = tar::Archive::new(flate2::read::GzDecoder::new(counting));
+    let file = std::fs::File::open(&pkg).map_err(|e| fail(e.to_string()))?;
+    let mut archive = tar::Archive::new(flate2::read::GzDecoder::new(file));
     let mut count = 0;
     let entries = archive.entries().map_err(|e| fail(e.to_string()))?;
     for entry in entries {
-        let mut entry = entry.map_err(|e| {
-            fail(if e.to_string().contains("cancelled") {
-                "cancelled".into()
-            } else {
-                format!("the download stopped: {e}")
-            })
-        })?;
+        if cancel.load(Ordering::SeqCst) {
+            let _ = std::fs::remove_dir_all(&tmp);
+            return Err("cancelled".into());
+        }
+        let mut entry = entry.map_err(|e| fail(format!("the download was damaged: {e}")))?;
         let path = entry.path().map_err(|e| fail(e.to_string()))?.into_owned();
         let Some(name) = path
             .to_str()
@@ -168,12 +138,15 @@ pub fn download(
     std::fs::write(tmp.join(".complete"), EXCALIDRAW_VERSION).map_err(|e| fail(e.to_string()))?;
     let _ = std::fs::remove_dir_all(&target);
     std::fs::rename(&tmp, &target).map_err(|e| fail(e.to_string()))?;
+    let _ = std::fs::remove_file(&pkg);
     Ok(())
 }
 
 /// Removes a downloaded font.
 pub fn remove(dir: &Path, id: &str) -> Result<(), String> {
     let k = known(id).ok_or("unknown font")?;
+    let _ = std::fs::remove_file(package(dir));
+    crate::download::discard_part(&package(dir));
     match std::fs::remove_dir_all(folder(dir, k)) {
         Ok(()) => Ok(()),
         Err(e) if e.kind() == std::io::ErrorKind::NotFound => Ok(()),

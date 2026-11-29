@@ -4,9 +4,9 @@
 
 use libreri_helpers::download;
 use serde::Serialize;
-use std::io::{Read, Write};
+use std::io::Write;
 use std::path::{Path, PathBuf};
-use std::sync::atomic::{AtomicBool, Ordering};
+use std::sync::atomic::AtomicBool;
 use std::time::Duration;
 
 /// A dictionary Libreri offers.
@@ -205,43 +205,21 @@ fn urls(k: &Known) -> Vec<(String, String)> {
     out
 }
 
+/// Fetches `url` by way of `staging` (kept part-way if it stops, so a
+/// later try goes on from there) and returns its bytes.
 fn fetch(
     agent: &ureq::Agent,
     url: &str,
+    staging: &Path,
     cancel: &AtomicBool,
     progress: &mut dyn FnMut(u64),
 ) -> Result<Vec<u8>, String> {
-    let res = agent.get(url).call().map_err(|e| match e {
-        ureq::Error::StatusCode(c) => format!("the download failed (HTTP {c})"),
-        ureq::Error::HostNotFound => "the download failed; check the internet connection".into(),
-        other => format!("the download failed: {other}"),
+    download::fetch_file(agent, url, staging, 200 << 20, Some(cancel), |n, _| {
+        progress(n)
     })?;
-    let body = res
-        .into_body()
-        .into_with_config()
-        .limit(200 * 1024 * 1024)
-        .reader();
-    let mut reader = download::StallReader::new(body, download::STALL, Some(cancel));
-    let mut out = Vec::new();
-    let mut buf = vec![0u8; 64 * 1024];
-    loop {
-        if cancel.load(Ordering::SeqCst) {
-            return Err("cancelled".into());
-        }
-        let n = reader.read(&mut buf).map_err(|e| {
-            if download::is_cancelled(&e) {
-                "cancelled".to_owned()
-            } else {
-                format!("the download stopped: {e}")
-            }
-        })?;
-        if n == 0 {
-            break;
-        }
-        out.extend_from_slice(&buf[..n]);
-        progress(out.len() as u64);
-    }
-    Ok(out)
+    let bytes = std::fs::read(staging).map_err(|e| e.to_string());
+    let _ = std::fs::remove_file(staging);
+    bytes
 }
 
 /// Downloads a dictionary. `progress` gets bytes so far and the expected
@@ -266,8 +244,21 @@ pub fn download(
     let total = u64::from(k.size_kb) * 1024;
     let mut last_error = String::from("the download failed");
     for (aff_url, dic_url) in urls(k) {
-        let result = fetch(&agent, &aff_url, cancel, &mut |_| {}).and_then(|aff| {
-            let dic = fetch(&agent, &dic_url, cancel, &mut |n| progress(n, total))?;
+        let result = fetch(
+            &agent,
+            &aff_url,
+            &staging(dir, code, "aff"),
+            cancel,
+            &mut |_| {},
+        )
+        .and_then(|aff| {
+            let dic = fetch(
+                &agent,
+                &dic_url,
+                &staging(dir, code, "dic"),
+                cancel,
+                &mut |n| progress(n, total),
+            )?;
             Ok((aff, dic))
         });
         match result {
@@ -277,6 +268,11 @@ pub fn download(
         }
     }
     Err(last_error)
+}
+
+/// Where a dictionary file is downloaded to before it is checked.
+fn staging(dir: &Path, code: &str, ext: &str) -> PathBuf {
+    dir.join(format!(".{code}.{ext}.download"))
 }
 
 fn save(dir: &Path, code: &str, aff: &[u8], dic: &[u8]) -> Result<(), String> {
@@ -301,6 +297,9 @@ pub fn remove(dir: &Path, code: &str) -> Result<(), String> {
     let k = known(code).ok_or("unknown dictionary")?;
     if matches!(k.source, Source::BuiltIn(..)) {
         return Err("the English dictionaries come with Libreri".into());
+    }
+    for ext in ["aff", "dic"] {
+        download::discard_part(&staging(dir, code, ext));
     }
     let (a, d) = files(dir, code);
     for p in [a, d] {

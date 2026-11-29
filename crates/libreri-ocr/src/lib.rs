@@ -21,11 +21,10 @@ mod paddle;
 mod text;
 
 use libreri_formats::ocr::PageReader;
-use libreri_helpers::download::{self, StallReader};
+use libreri_helpers::download;
 use serde::Serialize;
-use std::io::{Read, Write};
 use std::path::{Path, PathBuf};
-use std::sync::atomic::{AtomicBool, Ordering};
+use std::sync::atomic::AtomicBool;
 use std::sync::Arc;
 use std::time::Duration;
 
@@ -198,66 +197,28 @@ fn download_from(
         let folder = f.folder.map_or_else(|| root.clone(), |d| root.join(d));
         std::fs::create_dir_all(&folder).map_err(|e| e.to_string())?;
         let target = folder.join(f.name);
-        let res = agent.get(&url(source, f)).call().map_err(|e| match e {
-            ureq::Error::StatusCode(c) => format!("the download of {} failed (HTTP {c})", f.name),
-            ureq::Error::HostNotFound => {
-                "the download failed; check the internet connection".into()
-            }
-            other => format!("the download failed: {other}"),
-        })?;
-        let length: Option<u64> = res
-            .headers()
-            .get("content-length")
-            .and_then(|v| v.to_str().ok())
-            .and_then(|v| v.parse().ok());
         // Already here whole (an earlier, stopped download).
-        if let (Some(len), Ok(meta)) = (length, std::fs::metadata(&target)) {
-            if meta.len() == len {
-                done += len;
-                progress(done, total.max(done));
-                continue;
-            }
-        }
-        let tmp = folder.join(format!(".{}.part", f.name));
-        let fail = |msg: String| {
-            let _ = std::fs::remove_file(&tmp);
-            msg
-        };
-        let body = res
-            .into_body()
-            .into_with_config()
-            .limit(8 * 1024 * 1024 * 1024)
-            .reader();
-        let mut reader = StallReader::new(body, download::STALL, Some(cancel));
-        let mut file = std::fs::File::create(&tmp).map_err(|e| e.to_string())?;
-        let mut buf = vec![0u8; 256 * 1024];
-        let mut got = 0u64;
-        loop {
-            if cancel.load(Ordering::SeqCst) {
-                drop(file);
-                return Err(fail("cancelled".into()));
-            }
-            let n = reader.read(&mut buf).map_err(|e| {
-                if download::is_cancelled(&e) {
-                    fail("cancelled".into())
-                } else {
-                    fail(format!("the download stopped: {e}"))
-                }
-            })?;
-            if n == 0 {
-                break;
-            }
-            file.write_all(&buf[..n]).map_err(|e| fail(e.to_string()))?;
-            got += n as u64;
-            done += n as u64;
+        if let Ok(meta) = std::fs::metadata(&target) {
+            done += meta.len();
             progress(done, total.max(done));
+            continue;
         }
-        file.flush().map_err(|e| fail(e.to_string()))?;
-        drop(file);
-        if length.is_some_and(|l| l != got) || got == 0 {
-            return Err(fail(format!("{} did not arrive whole", f.name)));
-        }
-        std::fs::rename(&tmp, &target).map_err(|e| fail(e.to_string()))?;
+        let base = done;
+        done += download::fetch_file(
+            &agent,
+            &url(source, f),
+            &target,
+            8 << 30,
+            Some(cancel),
+            |d, _| progress(base + d, total.max(base + d)),
+        )
+        .map_err(|e| {
+            if e == "cancelled" {
+                e
+            } else {
+                format!("{}: {e}", f.name)
+            }
+        })?;
     }
     let note = serde_json::json!({
         "model": id,
@@ -291,6 +252,7 @@ pub fn load(dir: &Path, id: &str) -> Result<Arc<dyn PageReader>, String> {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use std::io::Write;
 
     #[test]
     fn lists_models() {

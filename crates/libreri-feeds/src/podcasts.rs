@@ -3,7 +3,7 @@
 //! episodes. Shows themselves are RSS feeds, read like any other feed.
 
 use serde::{Deserialize, Serialize};
-use std::io::{Read, Write};
+use std::io::Read;
 use std::path::Path;
 use std::time::Duration;
 
@@ -419,12 +419,12 @@ pub fn read_chapters(body: &str) -> Vec<Chapter> {
 /// Episodes larger than this are not downloaded.
 pub const MAX_EPISODE: u64 = 2 * 1024 * 1024 * 1024;
 
-/// Downloads an episode's audio to `dest` (written aside, then renamed).
-/// Returns the file's extension from its type or address.
+/// Downloads an episode's audio to `dest`. What has arrived is kept beside
+/// it if the download stops, and the next try goes on from there.
 pub fn download_audio(url: &str, dest: &Path) -> Result<(), String> {
     let agent: ureq::Agent = ureq::Agent::config_builder()
         .timeout_connect(Some(Duration::from_secs(20)))
-        .timeout_recv_body(Some(Duration::from_secs(3600)))
+        .timeout_recv_body(Some(libreri_helpers::download::BODY_LIMIT))
         .max_redirects(10)
         .user_agent(concat!(
             "Mozilla/5.0 (compatible; Libreri/",
@@ -433,37 +433,9 @@ pub fn download_audio(url: &str, dest: &Path) -> Result<(), String> {
         ))
         .build()
         .into();
-    let mut res = agent
-        .get(url)
-        .call()
-        .map_err(|e| format!("the episode could not be downloaded: {e}"))?;
-    let tmp = dest.with_extension("part");
-    let result = (|| -> Result<(), String> {
-        let mut file = std::fs::File::create(&tmp).map_err(|e| e.to_string())?;
-        let mut reader = res.body_mut().with_config().limit(MAX_EPISODE).reader();
-        let mut buf = vec![0u8; 256 * 1024];
-        let mut got = 0u64;
-        loop {
-            let n = reader
-                .read(&mut buf)
-                .map_err(|e| format!("the download stopped: {e}"))?;
-            if n == 0 {
-                break;
-            }
-            file.write_all(&buf[..n]).map_err(|e| e.to_string())?;
-            got += n as u64;
-        }
-        if got == 0 {
-            return Err("the episode's file was empty".into());
-        }
-        file.flush().map_err(|e| e.to_string())?;
-        drop(file);
-        std::fs::rename(&tmp, dest).map_err(|e| e.to_string())
-    })();
-    if result.is_err() {
-        let _ = std::fs::remove_file(&tmp);
-    }
-    result
+    libreri_helpers::download::fetch_file(&agent, url, dest, MAX_EPISODE, None, |_, _| {})
+        .map(|_| ())
+        .map_err(|e| format!("the episode could not be downloaded: {e}"))
 }
 
 /// The file extension for an episode's audio.

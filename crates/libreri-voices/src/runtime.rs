@@ -94,7 +94,9 @@ pub fn ensure(
         cancel,
         progress,
     )?;
-    let bytes = extract(&archive, lib)?;
+    let bytes = extract(&archive, lib).inspect_err(|_| {
+        let _ = std::fs::remove_file(&archive);
+    })?;
     let tmp = root.join(format!(".{lib}.part"));
     std::fs::write(&tmp, bytes).map_err(|e| e.to_string())?;
     std::fs::rename(&tmp, root.join(lib)).map_err(|e| e.to_string())?;

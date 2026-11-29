@@ -15,9 +15,8 @@ mod tokens;
 use libreri_helpers::download;
 use serde::Serialize;
 use sha2::{Digest, Sha256};
-use std::io::{Read, Write};
 use std::path::{Path, PathBuf};
-use std::sync::atomic::{AtomicBool, Ordering};
+use std::sync::atomic::AtomicBool;
 use std::time::Duration;
 
 pub use tokens::{decode, tidy};
@@ -47,7 +46,8 @@ pub fn status(dir: &Path) -> ModelStatus {
 }
 
 /// Downloads the model into `<dir>/maths/`. `progress` gets bytes so far
-/// and the total.
+/// and the total. A download stopped part-way goes on from where it was
+/// the next time.
 pub fn download(
     dir: &Path,
     cancel: &AtomicBool,
@@ -60,58 +60,26 @@ pub fn download(
         .max_redirects(8)
         .build()
         .into();
-    let res = agent.get(&url).call().map_err(|e| match e {
-        ureq::Error::StatusCode(c) => format!("the download failed (HTTP {c})"),
-        ureq::Error::HostNotFound => "the download failed; check the internet connection".into(),
-        other => format!("the download failed: {other}"),
-    })?;
-    let body = res
-        .into_body()
-        .into_with_config()
-        .limit(SIZE + 1024)
-        .reader();
-    let mut body = download::StallReader::new(body, download::STALL, Some(cancel));
     let target = weights(dir);
     let folder = target.parent().ok_or("no folder")?;
-    std::fs::create_dir_all(folder).map_err(|e| e.to_string())?;
     let tmp = folder.join(".pix2tex.download");
-    let fail = |msg: String| {
-        let _ = std::fs::remove_file(&tmp);
-        msg
-    };
-    let mut file = std::fs::File::create(&tmp).map_err(|e| e.to_string())?;
+    let got = download::fetch_file(&agent, &url, &tmp, SIZE + 1024, Some(cancel), |d, _| {
+        progress(d, SIZE)
+    })?;
+    // Checked as a whole, since part of it may have come in an earlier try.
     let mut hash = Sha256::new();
-    let mut buf = vec![0u8; 256 * 1024];
-    let mut got = 0u64;
-    loop {
-        if cancel.load(Ordering::SeqCst) {
-            drop(file);
-            return Err(fail("cancelled".into()));
-        }
-        let n = body.read(&mut buf).map_err(|e| {
-            if download::is_cancelled(&e) {
-                fail("cancelled".into())
-            } else {
-                fail(format!("the download stopped: {e}"))
-            }
-        })?;
-        if n == 0 {
-            break;
-        }
-        hash.update(&buf[..n]);
-        file.write_all(&buf[..n]).map_err(|e| fail(e.to_string()))?;
-        got += n as u64;
-        progress(got, SIZE);
-    }
+    let mut file = std::fs::File::open(&tmp).map_err(|e| e.to_string())?;
+    std::io::copy(&mut file, &mut hash).map_err(|e| e.to_string())?;
     drop(file);
     let sum: String = hash.finalize().iter().map(|b| format!("{b:02x}")).collect();
     if got != SIZE || sum != SHA256 {
-        return Err(fail("the download was not the expected file".into()));
+        let _ = std::fs::remove_file(&tmp);
+        return Err("the download was not the expected file".into());
     }
-    std::fs::rename(&tmp, &target).map_err(|e| fail(e.to_string()))
+    std::fs::rename(&tmp, &target).map_err(|e| e.to_string())
 }
 
-/// Removes the model.
+/// Removes the model (and any part of one).
 pub fn remove(dir: &Path) -> Result<(), String> {
     match std::fs::remove_dir_all(dir.join("maths")) {
         Ok(()) => Ok(()),
