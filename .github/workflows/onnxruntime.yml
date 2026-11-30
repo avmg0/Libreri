@@ -1,0 +1,73 @@
+# ONNX Runtime for Windows on Arm. Natural voices download ONNX Runtime
+# from Microsoft's packages on PyPI, which has no build for Windows on Arm.
+# This takes that one library out of Microsoft's NuGet package and puts it
+# on a release of its own (onnxruntime-<version>), so Libreri can download
+# it from there. Run it by hand (Actions › ONNX Runtime for Windows on Arm ›
+# Run workflow) once per runtime version, then copy the SHA-256 from the
+# run's summary into WIN_ARM64_SHA256 in crates/libreri-voices/src/runtime.rs.
+#
+# The release is never marked as the latest one, so the app's updater,
+# which reads the latest release, does not see it.
+name: ONNX Runtime for Windows on Arm
+
+on:
+  workflow_dispatch:
+    inputs:
+      version:
+        description: ONNX Runtime version (the one in runtime.rs)
+        required: true
+        default: "1.23.2"
+
+permissions:
+  contents: write
+
+jobs:
+  publish:
+    runs-on: ubuntu-latest
+    env:
+      VERSION: ${{ inputs.version }}
+      GH_TOKEN: ${{ github.token }}
+    steps:
+      - name: Download the NuGet package
+        run: |
+          curl -fsSL -o ort.nupkg \
+            "https://api.nuget.org/v3-flatcontainer/microsoft.ml.onnxruntime/${VERSION}/microsoft.ml.onnxruntime.${VERSION}.nupkg"
+
+      - name: Check it against NuGet's own record
+        run: |
+          # NuGet publishes each package's SHA-512 (base64) in its catalogue.
+          leaf=$(curl -fsSL "https://api.nuget.org/v3/registration5-semver1/microsoft.ml.onnxruntime/${VERSION}.json" | jq -r .catalogEntry)
+          want=$(curl -fsSL "$leaf" | jq -r .packageHash)
+          got=$(openssl dgst -sha512 -binary ort.nupkg | base64 -w0)
+          echo "NuGet: $want"
+          echo "Here:  $got"
+          test "$want" = "$got"
+
+      - name: Take out the Windows on Arm library
+        run: |
+          unzip -p ort.nupkg runtimes/win-arm64/native/onnxruntime.dll > "onnxruntime-${VERSION}-win-arm64.dll"
+          test -s "onnxruntime-${VERSION}-win-arm64.dll"
+          sha256sum "onnxruntime-${VERSION}-win-arm64.dll" | tee "onnxruntime-${VERSION}-win-arm64.dll.sha256"
+
+      - name: Publish the release
+        run: |
+          tag="onnxruntime-${VERSION}"
+          sum=$(cut -d' ' -f1 "onnxruntime-${VERSION}-win-arm64.dll.sha256")
+          notes="ONNX Runtime ${VERSION} (MIT, Microsoft) for Windows on Arm, taken unchanged from Microsoft's NuGet package Microsoft.ML.OnnxRuntime ${VERSION}. Libreri downloads it for natural voices. Not a Libreri release.
+
+          SHA-256: ${sum}"
+          if gh release view "$tag" --repo "$GITHUB_REPOSITORY" >/dev/null 2>&1; then
+            gh release upload "$tag" onnxruntime-*-win-arm64.dll* --clobber --repo "$GITHUB_REPOSITORY"
+          else
+            gh release create "$tag" onnxruntime-*-win-arm64.dll* \
+              --repo "$GITHUB_REPOSITORY" --target "$GITHUB_SHA" \
+              --title "ONNX Runtime ${VERSION} for Windows on Arm" \
+              --notes "$notes" --latest=false
+          fi
+          {
+            echo "### ONNX Runtime ${VERSION} for Windows on Arm"
+            echo
+            echo "SHA-256 for \`WIN_ARM64_SHA256\` in \`crates/libreri-voices/src/runtime.rs\`:"
+            echo
+            echo "\`${sum}\`"
+          } >> "$GITHUB_STEP_SUMMARY"

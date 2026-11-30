@@ -17,6 +17,16 @@ pub const VERSION: &str = "1.23.2";
 /// only the library is taken out.
 const PYPI: &str = "https://files.pythonhosted.org/packages";
 
+/// PyPI has no build for Windows on Arm. Its library is taken out of
+/// Microsoft's NuGet package (`Microsoft.ML.OnnxRuntime`) by the
+/// "ONNX Runtime for Windows on Arm" workflow and kept on Libreri's own
+/// release of that name, as the plain DLL.
+const OWN: &str = "https://github.com/avmg0/Libreri/releases/download/onnxruntime-1.23.2";
+
+/// The SHA-256 of that DLL, from the workflow's summary. Empty until the
+/// workflow has run once; until then the download is not offered.
+const WIN_ARM64_SHA256: &str = "";
+
 /// The package for this computer: address, SHA-256 and library name.
 fn package() -> Option<(String, &'static str, &'static str)> {
     let (path, sha, lib) = if cfg!(all(target_os = "macos", target_arch = "aarch64")) {
@@ -31,6 +41,13 @@ fn package() -> Option<(String, &'static str, &'static str)> {
             "218295a8acae83905f6f1aed8cacb8e3eb3bd7513a13fe4ba3b2664a19fc4a6b",
             "libonnxruntime.1.23.2.dylib",
         )
+    } else if cfg!(all(windows, target_arch = "aarch64")) {
+        if WIN_ARM64_SHA256.is_empty() {
+            return None;
+        }
+        let url = std::env::var("LIBRERI_ORT_URL")
+            .unwrap_or_else(|_| format!("{OWN}/onnxruntime-1.23.2-win-arm64.dll"));
+        return Some((url, WIN_ARM64_SHA256, "onnxruntime.dll"));
     } else if cfg!(all(windows, target_arch = "x86_64")) {
         (
             "c0/b4/569d298f9fc4d286c11c45e85d9ffa9e877af12ace98af8cab52396e8f46/onnxruntime-1.23.2-cp312-cp312-win_amd64.whl",
@@ -92,7 +109,13 @@ pub fn ensure(
     }
     let (url, sha, lib) = package().ok_or("natural voices are not offered on this system")?;
     let root = folder(dir);
-    let archive = root.join("onnxruntime.whl");
+    // A wheel (a zip with the library in it), or the plain library.
+    let plain = !url.ends_with(".whl");
+    let archive = root.join(if plain {
+        "onnxruntime.download"
+    } else {
+        "onnxruntime.whl"
+    });
     fetch::files(
         &[Get {
             url,
@@ -103,10 +126,12 @@ pub fn ensure(
         progress,
     )?;
     let checked = sha256(&archive).and_then(|sum| {
-        if std::env::var_os("LIBRERI_ORT_URL").is_some() || sum == sha {
-            extract(&archive, lib)
-        } else {
+        if std::env::var_os("LIBRERI_ORT_URL").is_none() && sum != sha {
             Err("the ONNX Runtime download was not the expected file".into())
+        } else if plain {
+            std::fs::read(&archive).map_err(|e| e.to_string())
+        } else {
+            extract(&archive, lib)
         }
     });
     let bytes = checked.inspect_err(|_| {
