@@ -14,7 +14,7 @@ These run as separate programs or are downloaded only when you ask; they keep th
 | [Tesseract](https://github.com/tesseract-ocr/tesseract) | Apache-2.0 | OCR (helper program) |
 | [unar](https://theunarchiver.com/command-line) | LGPL-2.1-or-later | CBR, CB7 and CBA comics (helper program) |
 | [eSpeak NG](https://github.com/espeak-ng/espeak-ng) | GPL-3.0-or-later | Read aloud and natural voices (helper program) |
-| [ONNX Runtime](https://github.com/microsoft/onnxruntime) | MIT | Runs the natural voices (download) |
+| [ONNX Runtime](https://onnxruntime.ai) | MIT | Runs the natural voices (download) |
 | [Kokoro-82M](https://huggingface.co/hexgrad/Kokoro-82M) | Apache-2.0 | Natural voices (download) |
 | [Piper voices](https://huggingface.co/rhasspy/piper-voices) | Each voice's own; only voices free for anyone are offered | Natural voices (download) |
 | [whisper.cpp models](https://huggingface.co/ggerganov/whisper.cpp) | MIT | Voice notes, dictation, transcripts (download) |

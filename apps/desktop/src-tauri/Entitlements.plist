@@ -10,5 +10,9 @@
   <true/>
   <key>com.apple.security.network.client</key>
   <true/>
+  <!-- ONNX Runtime, downloaded with the first natural voice, is signed by
+       Microsoft rather than by Libreri; without this macOS refuses to load it. -->
+  <key>com.apple.security.cs.disable-library-validation</key>
+  <true/>
 </dict>
 </plist>

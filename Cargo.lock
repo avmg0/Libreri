@@ -4167,14 +4167,13 @@ dependencies = [
 name = "libreri-voices"
 version = "0.1.0"
 dependencies = [
- "flate2",
  "libreri-helpers",
  "ndarray",
  "ort",
  "serde",
  "serde_json",
+ "sha2 0.10.9",
  "specta",
- "tar",
  "tempfile",
  "unicode-normalization",
  "ureq",
