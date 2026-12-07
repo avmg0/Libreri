@@ -116,7 +116,7 @@ import "katex/dist/katex.min.css";
 
 const keys = (id: ActionId) => keysLabel(shortcutFor(id), platform);
 
-const PDF_STEPS = [0.5, 0.67, 0.8, 0.9, 1, 1.1, 1.25, 1.5, 1.75, 2, 2.5, 3, 4];
+const PDF_STEPS = [0.5, 0.67, 0.8, 0.9, 1, 1.1, 1.25, 1.5, 1.75, 2, 2.5, 3, 4, 5, 6, 8, 10];
 const TEXT_STEPS = [0.8, 0.9, 1, 1.1, 1.2, 1.35, 1.5, 1.7, 2];
 
 function stepZoom(current: number, steps: number[], dir: 1 | -1): number {
@@ -806,7 +806,7 @@ function BookReader({ tab, active }: { tab: BookTab; active: boolean }) {
     else {
       const cur = renderer.zoom();
       const n = typeof cur === "number" ? cur : 1;
-      const [lo, hi] = isPdf ? [0.25, 5] : [0.5, 3];
+      const [lo, hi] = isPdf ? [0.25, 10] : [0.5, 3];
       renderer.setZoom(Math.round(Math.min(hi, Math.max(lo, n * factor)) * 100) / 100);
     }
     setZoom(renderer.zoom());

@@ -806,15 +806,21 @@ export class PdfRenderer implements Renderer {
     this.setAnnotations(this.annotations);
   }
 
+  /** The largest zoom, 1000% (also PDF.js's own limit). Pages stay sharp:
+   * past a size, PDF.js draws only the part on screen in full detail. */
+  static readonly MAX_ZOOM = 10;
+
   setZoom(zoom: ZoomValue) {
     this.zoomValue = zoom;
     this.viewer.currentScaleValue =
-      typeof zoom === "number" ? String(Math.min(5, Math.max(0.25, zoom))) : zoom;
+      typeof zoom === "number"
+        ? String(Math.min(PdfRenderer.MAX_ZOOM, Math.max(0.25, zoom)))
+        : zoom;
   }
 
   zoomBy(factor: number, clientX: number, clientY: number) {
     const cur = this.viewer.currentScale || 1;
-    const next = Math.min(5, Math.max(0.25, cur * factor));
+    const next = Math.min(PdfRenderer.MAX_ZOOM, Math.max(0.25, cur * factor));
     if (Math.abs(next - cur) < 0.001) return;
     this.viewer.updateScale({ scaleFactor: next / cur, origin: [clientX, clientY] });
     this.zoomValue = this.viewer.currentScale;
