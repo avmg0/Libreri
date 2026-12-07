@@ -107,6 +107,7 @@ import { usePlayer, openPodcastLink } from "@/features/podcasts";
 import { TimerButton, TodayReading, onBreak, reportReading } from "@/features/study";
 import { ListenBar, type ListenMode } from "../listening/ListenBar";
 import { FocusOverlay } from "../adhd/FocusOverlay";
+import { ZoomSlider } from "./ZoomSlider";
 import { useAdhd, useAdhdPause } from "../adhd/state";
 import { pdfAnnots } from "@/readers";
 import { useQuery } from "@tanstack/react-query";
@@ -1400,6 +1401,15 @@ function BookReader({ tab, active }: { tab: BookTab; active: boolean }) {
             >
               <ZoomIn />
             </Button>
+            <ZoomSlider
+              zoom={zoom}
+              onZoom={(z) => {
+                const renderer = r();
+                if (!renderer) return;
+                renderer.setZoom(z);
+                setZoom(renderer.zoom());
+              }}
+            />
           </div>
         )}
         {markup.available && (
