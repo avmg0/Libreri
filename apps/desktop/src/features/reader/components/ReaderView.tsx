@@ -116,7 +116,8 @@ import "katex/dist/katex.min.css";
 
 const keys = (id: ActionId) => keysLabel(shortcutFor(id), platform);
 
-const PDF_STEPS = [0.5, 0.67, 0.8, 0.9, 1, 1.1, 1.25, 1.5, 1.75, 2, 2.5, 3, 4, 5, 6, 8, 10];
+// PDFs zoom in steps of 25%, from 25% to 1000%.
+const PDF_STEPS = Array.from({ length: 40 }, (_, i) => (i + 1) * 0.25);
 const TEXT_STEPS = [0.8, 0.9, 1, 1.1, 1.2, 1.35, 1.5, 1.7, 2];
 
 function stepZoom(current: number, steps: number[], dir: 1 | -1): number {
