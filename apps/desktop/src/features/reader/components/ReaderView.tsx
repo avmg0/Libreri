@@ -1,7 +1,12 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { LookupPopover } from "./LookupPopover";
 import { PageSkeleton } from "@/components/Placeholders";
-import { setReadingFullscreen, toggleReadingFullscreen, useFullscreen } from "@/lib/fullscreen";
+import {
+  setReadingFullscreen,
+  toggleReadingFullscreen,
+  useFullscreen,
+  useScreenBars,
+} from "@/lib/fullscreen";
 import {
   AlertTriangle,
   Bookmark,
@@ -294,6 +299,9 @@ function BookReader({ tab, active }: { tab: BookTab; active: boolean }) {
   const immersive = useFullscreen((s) => s.reading) && active;
   const bare = focusMode || immersive;
   const [edge, setEdge] = useState<"top" | "bottom" | null>(null);
+  // Where the system's own bars can come over the screen (macOS's menu bar
+  // and title strip, its Dock): the toolbar and page bar come in beside them.
+  const bars = useScreenBars((s) => s.bars);
   useEffect(() => {
     if (!immersive) return;
     const menuOpen = () => !!document.querySelector("[data-radix-popper-content-wrapper]");
@@ -303,8 +311,8 @@ function BookReader({ tab, active }: { tab: BookTab; active: boolean }) {
         if (e.clientY <= 4) return "top";
         if (e.clientY >= h - 4) return "bottom";
         if (menuOpen()) return now;
-        if (now === "top" && e.clientY > 76) return null;
-        if (now === "bottom" && e.clientY < h - 56) return null;
+        if (now === "top" && e.clientY > bars.top + 76) return null;
+        if (now === "bottom" && e.clientY < h - bars.bottom - 56) return null;
         return now;
       });
     };
@@ -322,7 +330,7 @@ function BookReader({ tab, active }: { tab: BookTab; active: boolean }) {
       window.removeEventListener("keydown", onKey);
       setEdge(null);
     };
-  }, [immersive]);
+  }, [immersive, bars]);
   // The full-screen button shows while the pointer moves over the page.
   const [pointerActive, setPointerActive] = useState(false);
   const pointerTimer = useRef<ReturnType<typeof setTimeout> | undefined>(undefined);
@@ -1389,8 +1397,19 @@ function BookReader({ tab, active }: { tab: BookTab; active: boolean }) {
           focusMode && "hidden",
           immersive &&
             "absolute inset-x-0 top-0 z-40 shadow-md transition-[translate,opacity] duration-150",
-          immersive && edge !== "top" && "pointer-events-none -translate-y-full opacity-0",
+          immersive && edge !== "top" && "pointer-events-none opacity-0",
         )}
+        style={
+          immersive
+            ? {
+                top: bars.top,
+                paddingLeft: bars.left + 8,
+                paddingRight: bars.right + 8,
+                // Hidden: up past the top of the screen.
+                translate: edge === "top" ? undefined : `0 calc(-100% - ${bars.top}px)`,
+              }
+            : undefined
+        }
       >
         <Button
           variant="ghost"
@@ -1946,6 +1965,7 @@ function BookReader({ tab, active }: { tab: BookTab; active: boolean }) {
                 pointerActive ? "opacity-80" : "opacity-0",
                 immersive && edge === "bottom" && "bottom-14",
               )}
+              style={immersive ? { marginBottom: bars.bottom, marginRight: bars.right } : undefined}
             >
               {immersive ? <Minimize /> : <Maximize />}
             </button>
@@ -2122,8 +2142,18 @@ function BookReader({ tab, active }: { tab: BookTab; active: boolean }) {
           ((focusMode && !immersive) || comparing) && "hidden",
           immersive &&
             "absolute inset-x-0 bottom-0 z-40 h-9 shadow-[0_-4px_12px_rgba(0,0,0,0.08)] transition-[translate,opacity] duration-150",
-          immersive && edge !== "bottom" && "pointer-events-none translate-y-full opacity-0",
+          immersive && edge !== "bottom" && "pointer-events-none opacity-0",
         )}
+        style={
+          immersive
+            ? {
+                bottom: bars.bottom,
+                paddingLeft: bars.left + 12,
+                paddingRight: bars.right + 12,
+                translate: edge === "bottom" ? undefined : `0 calc(100% + ${bars.bottom}px)`,
+              }
+            : undefined
+        }
       >
         <span className="tabular-nums">{location?.label ?? ""}</span>
         <div className="h-1 max-w-64 flex-1 overflow-hidden rounded-full bg-muted" aria-hidden>

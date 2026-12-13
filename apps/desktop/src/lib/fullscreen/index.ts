@@ -8,8 +8,9 @@
  * first, the other follows.
  */
 import { useEffect } from "react";
-import { getCurrentWindow } from "@tauri-apps/api/window";
+import { currentMonitor, getCurrentWindow } from "@tauri-apps/api/window";
 import { create } from "zustand";
+import { platform } from "@/lib/shortcuts";
 
 interface State {
   /** Reading full screen (only the page shows). */
@@ -21,6 +22,77 @@ export const useFullscreen = create<State>((set) => ({
   reading: false,
   set: (reading) => set({ reading }),
 }));
+
+/** Room the system's own bars can take over a full-screen window, by edge,
+ * in CSS pixels: the reader's toolbar and page bar come in beside it. */
+export interface ScreenBars {
+  top: number;
+  bottom: number;
+  left: number;
+  right: number;
+}
+
+const NONE: ScreenBars = { top: 0, bottom: 0, left: 0, right: 0 };
+
+export const useScreenBars = create<{ bars: ScreenBars }>(() => ({ bars: NONE }));
+
+/** The height of a window's title strip, which macOS slides down with the
+ * menu bar over a full-screen window. */
+const MAC_TITLE = 28;
+/** The menu bar when macOS does not say (it hides it on the desktop too). */
+const MAC_MENU = 24;
+
+/**
+ * Works out `ScreenBars` from the screen's work area (the part the
+ * system's bars leave), read while the window is not full screen.
+ *
+ * Only macOS slides its bars over a full-screen window: the menu bar with
+ * the window's title strip at the top, and the Dock where it sits. Windows
+ * and Linux hide the taskbar and panels there, so nothing is kept.
+ */
+export function barsFrom(
+  os: string,
+  screen: { x: number; y: number; width: number; height: number },
+  work: { x: number; y: number; width: number; height: number },
+): ScreenBars {
+  if (os !== "mac") return NONE;
+  const menu = Math.max(0, work.y - screen.y);
+  return {
+    top: (menu || MAC_MENU) + MAC_TITLE,
+    bottom: Math.max(0, screen.y + screen.height - (work.y + work.height)),
+    left: Math.max(0, work.x - screen.x),
+    right: Math.max(0, screen.x + screen.width - (work.x + work.width)),
+  };
+}
+
+async function measureBars(): Promise<void> {
+  if (!inTauri()) return;
+  try {
+    const m = await currentMonitor();
+    if (!m) return;
+    const s = m.scaleFactor || 1;
+    const px = (v: number) => v / s;
+    useScreenBars.setState({
+      bars: barsFrom(
+        platform,
+        {
+          x: px(m.position.x),
+          y: px(m.position.y),
+          width: px(m.size.width),
+          height: px(m.size.height),
+        },
+        {
+          x: px(m.workArea.position.x),
+          y: px(m.workArea.position.y),
+          width: px(m.workArea.size.width),
+          height: px(m.workArea.size.height),
+        },
+      ),
+    });
+  } catch {
+    /* kept as before */
+  }
+}
 
 const inTauri = () => typeof window !== "undefined" && "__TAURI_INTERNALS__" in window;
 
@@ -38,7 +110,9 @@ async function windowFullscreen(on: boolean): Promise<void> {
 /** Starts or ends full-screen reading. */
 export function setReadingFullscreen(on: boolean): void {
   useFullscreen.getState().set(on);
-  void windowFullscreen(on);
+  // Measured first: once full screen, the system's bars are out of the
+  // work area on some systems.
+  void (on ? measureBars() : Promise.resolve()).then(() => windowFullscreen(on));
 }
 
 export function toggleReadingFullscreen(): void {
@@ -62,6 +136,8 @@ export function useFullscreenSync(bookShown: boolean): void {
       void w
         .isFullscreen()
         .then((full) => {
+          // The screen's bars, while they are part of its work area.
+          if (!full) void measureBars();
           if (full === last) return;
           last = full;
           const { reading, set } = useFullscreen.getState();
