@@ -77,7 +77,7 @@ export class PdfRenderer implements Renderer {
   private texFonts = new Map<number, Map<string, { family: TexFamily; numbers: boolean }>>();
   private baselines = new WeakMap<
     Element,
-    { fromTop: number; height: number; font: string; page: number }
+    { fromTop: number | null; height: number; font: string; page: number }
   >();
   private ocrWords = new Map<number, WordDto[]>();
   private ocrTexts: string[] | null = null;
@@ -443,7 +443,7 @@ export class PdfRenderer implements Renderer {
   private async noteBaselines(pageNumber: number) {
     const view = this.viewer.getPageView(pageNumber - 1);
     const layer = view?.textLayer?.div as HTMLElement | undefined;
-    if (!view || !layer || view.viewport.rotation % 360 !== 0) return;
+    if (!view || !layer) return;
     const page = view.pdfPage as PDFPageProxy;
     const content = await page.getTextContent({
       includeMarkedContent: true,
@@ -458,7 +458,12 @@ export class PdfRenderer implements Renderer {
     const height = top - bottom;
     spans.forEach((span, i) =>
       this.baselines.set(span, {
-        fromTop: top - (items[i]!.transform[5] as number),
+        // Text set across the page has a baseline; text at an angle has
+        // none that helps.
+        fromTop:
+          items[i]!.transform[1] === 0 && items[i]!.transform[2] === 0
+            ? top - (items[i]!.transform[5] as number)
+            : null,
         height,
         font: items[i]!.fontName,
         page: pageNumber,
@@ -526,8 +531,38 @@ export class PdfRenderer implements Renderer {
     if (!at || !layer) return null;
     const box = layer.getBoundingClientRect();
     const tex = this.texFontsOf(at.page).get(at.font);
+    // A page turned on the screen: boxes are taken back to the page
+    // upright, from the corner the page's top left is now at.
+    const turn =
+      (((this.viewer.getPageView(at.page - 1)?.viewport.rotation ?? 0) % 360) + 360) % 360;
+    const across = turn === 90 || turn === 270;
+    const width = across ? box.height : box.width;
+    const height = across ? box.width : box.height;
+    const upright = (sx: number, sy: number): [number, number] => {
+      const u = (sx - box.left) / box.width;
+      const v = (sy - box.top) / box.height;
+      const [p, q] =
+        turn === 90
+          ? [v, 1 - u]
+          : turn === 180
+            ? [1 - u, 1 - v]
+            : turn === 270
+              ? [1 - v, u]
+              : [u, v];
+      return [p * width, q * height];
+    };
     return {
-      baseline: box.top + (at.fromTop / at.height) * box.height,
+      baseline: at.fromTop === null ? null : (at.fromTop / at.height) * height,
+      place: (r) => {
+        const [x0, y0] = upright(r.left, r.top);
+        const [x1, y1] = upright(r.right, r.bottom);
+        return {
+          x: Math.min(x0, x1),
+          y: Math.min(y0, y1),
+          w: Math.abs(x1 - x0),
+          h: Math.abs(y1 - y0),
+        };
+      },
       char: tex ? (ch) => texChar(tex.family, ch, tex.numbers) : undefined,
     };
   }
