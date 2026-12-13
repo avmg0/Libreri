@@ -11,7 +11,8 @@ import { pdfSource } from "./ranges";
 import { clearPageBionic, drawPageBionic } from "../pageBionic";
 import type { BionicOptions } from "../focus";
 import { clipFrom } from "../clip";
-import { glyphsOf } from "../math/layout";
+import { glyphsOf, type TextAbout } from "../math/layout";
+import { allNumbers, texChar, texFamily, type TexFamily } from "../math/texfonts";
 import type { PDFDocumentProxy, PDFPageProxy } from "pdfjs-dist";
 import type { TextItem } from "pdfjs-dist/types/src/display/api";
 import { commands, unwrap, type Annotation, type WordDto } from "@/lib/ipc";
@@ -72,6 +73,8 @@ export class PdfRenderer implements Renderer {
   private ocrPages = new Set<number>();
   /** Where each piece of a page's text sits: its baseline from the top of
    * the page and the page's height, in PDF units. */
+  /** Per page, its fonts that are TeX's maths fonts. */
+  private texFonts = new Map<number, Map<string, { family: TexFamily; numbers: boolean }>>();
   private baselines = new WeakMap<
     Element,
     { fromTop: number; height: number; font: string; page: number }
@@ -426,7 +429,7 @@ export class PdfRenderer implements Renderer {
       label: `p. ${this.pageLabel(page)}`,
       position: (page - 1 + (rects[0]?.[1] ?? 0)) / pages,
       rect: range.getBoundingClientRect(),
-      glyphs: () => glyphsOf(copy, undefined, (node) => this.baselineOf(node)),
+      glyphs: () => glyphsOf(copy, undefined, (node) => this.aboutText(node)),
       untrusted: () => this.untrusted(copy, page),
     });
   }
@@ -449,6 +452,7 @@ export class PdfRenderer implements Renderer {
     const items = content.items.filter((i): i is TextItem => "str" in i && i.str !== "");
     // The layer has a span for each piece of text with something in it.
     const spans = layer.querySelectorAll(':scope span[role="presentation"]');
+    this.texFonts.delete(pageNumber);
     if (spans.length !== items.length) return;
     const [, bottom, , top] = page.view as [number, number, number, number];
     const height = top - bottom;
@@ -464,10 +468,8 @@ export class PdfRenderer implements Renderer {
 
   /**
    * Whether the selected characters can be trusted for maths: not on a
-   * page read with OCR, and not from TeX's maths fonts when the PDF does
-   * not say what their characters are. Those fonts then give plain
-   * letters and digits for their symbols ("X" for ∑, "6" for the stroke
-   * of ≠, "0" for a prime); said properly, they are symbols.
+   * page read with OCR, and none from TeX's maths fonts that cannot be
+   * told (see `texfonts`).
    */
   private untrusted(range: Range, page: number): Untrusted | null {
     if (this.ocrPages.has(page)) return "scan";
@@ -478,32 +480,56 @@ export class PdfRenderer implements Renderer {
     );
     for (let node = walker.nextNode(); node; node = walker.nextNode()) {
       if (!range.intersectsNode(node)) continue;
-      const span = node.parentElement?.closest('.textLayer span[role="presentation"]');
-      const at = span && this.baselines.get(span);
-      if (!at) continue;
-      const objs = this.viewer.getPageView(at.page - 1)?.pdfPage?.commonObjs as
-        { has(id: string): boolean; get(id: string): { name?: string } } | undefined;
-      const name = objs?.has(at.font) ? (objs.get(at.font).name ?? "") : "";
-      const family = name.replace(/^[A-Z]{6}\+/, "").toUpperCase();
-      const text = node.textContent ?? "";
-      const plain = /^(CMEX|MSAM)/.test(family)
-        ? /[A-Za-z0-9]|(?![\t\n\r])\p{Cc}/u
-        : /^(CMSY|MSBM)/.test(family)
-          ? /[0-9]|(?![\t\n\r])\p{Cc}/u
-          : null;
-      if (plain?.test(text)) return "fonts";
+      const char = this.aboutText(node)?.char;
+      if (char && [...(node.textContent ?? "")].some((ch) => char(ch) === null)) return "fonts";
     }
     return null;
   }
 
-  /** A text node's baseline on the screen, if known. */
-  private baselineOf(node: Node): number | null {
+  /** Which of a page's fonts are TeX's maths fonts, and how to read them
+   * (see `texfonts`). Worked out when first needed: by then the page is
+   * drawn and its fonts' names are known. */
+  private texFontsOf(page: number): Map<string, { family: TexFamily; numbers: boolean }> {
+    const known = this.texFonts.get(page);
+    if (known) return known;
+    const fonts = new Map<string, { family: TexFamily; numbers: boolean }>();
+    const view = this.viewer.getPageView(page - 1);
+    const layer = view?.textLayer?.div as HTMLElement | undefined;
+    const objs = view?.pdfPage?.commonObjs as
+      { has(id: string): boolean; get(id: string): { name?: string } } | undefined;
+    if (!layer || !objs) return fonts;
+    const texts = new Map<string, string>();
+    for (const span of layer.querySelectorAll(':scope span[role="presentation"]')) {
+      const at = this.baselines.get(span);
+      if (at) texts.set(at.font, (texts.get(at.font) ?? "") + (span.textContent ?? ""));
+    }
+    let named = true;
+    for (const [font, text] of texts) {
+      if (!objs.has(font)) {
+        named = false;
+        continue;
+      }
+      const family = texFamily(objs.get(font).name ?? "");
+      if (family) fonts.set(font, { family, numbers: allNumbers(family, text) });
+    }
+    // Keep it only once every font is known.
+    if (named) this.texFonts.set(page, fonts);
+    return fonts;
+  }
+
+  /** What is known of a text node: its baseline on the screen and, in
+   * TeX's maths fonts, what its characters are. */
+  private aboutText(node: Node): TextAbout | null {
     const span = node.parentElement?.closest('.textLayer span[role="presentation"]');
     const at = span && this.baselines.get(span);
     const layer = span?.closest(".textLayer");
     if (!at || !layer) return null;
     const box = layer.getBoundingClientRect();
-    return box.top + (at.fromTop / at.height) * box.height;
+    const tex = this.texFontsOf(at.page).get(at.font);
+    return {
+      baseline: box.top + (at.fromTop / at.height) * box.height,
+      char: tex ? (ch) => texChar(tex.family, ch, tex.numbers) : undefined,
+    };
   }
 
   private hoverHighlights(e: PointerEvent) {

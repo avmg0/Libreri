@@ -78,6 +78,27 @@ const SYMBOLS: Record<string, string> = {
   "√": "\\sqrt",
   "∈": "\\in",
   "∉": "\\notin",
+  "⋃": "\\bigcup",
+  "⋂": "\\bigcap",
+  "⩽": "\\leqslant",
+  "⩾": "\\geqslant",
+  "≲": "\\lesssim",
+  "≳": "\\gtrsim",
+  "⊊": "\\subsetneq",
+  "⊋": "\\supsetneq",
+  "∴": "\\therefore",
+  "∵": "\\because",
+  "□": "\\square",
+  "∥": "\\|",
+  "‖": "\\|",
+  "〈": "\\langle",
+  "〉": "\\rangle",
+  "∗": "\\ast",
+  "⋆": "\\star",
+  "◦": "\\circ",
+  "•": "\\bullet",
+  µ: "\\mu",
+  "∆": "\\Delta",
   "∋": "\\ni",
   "∌": "\\not\\ni",
   "≮": "\\nless",
@@ -241,6 +262,9 @@ function strokes(text: string): string {
  * the next letter. */
 function symbol(ch: string): string {
   if (ch.length > 1 && ch.endsWith(NOT)) return `\\not${symbol(ch.slice(0, -1))}`;
+  // Blackboard bold (𝔸, from TeX's fonts) as \\mathbb.
+  const cp = ch.codePointAt(0) ?? 0;
+  if (cp >= 0x1d538 && cp <= 0x1d56b) return `\\mathbb{${ch.normalize("NFKC")}}`;
   // Mathematical italic and bold letters, Greek too (𝜋 → π).
   const plain = (ch.codePointAt(0) ?? 0) >= 0x1d400 ? ch.normalize("NFKC") : ch;
   const s = SYMBOLS[plain];

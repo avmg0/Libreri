@@ -25,13 +25,20 @@ export interface Glyph {
  * (fonts leave room below for descenders). */
 const BASE = 0.78;
 
-/** The characters of a selection with their boxes. `baselineOf` gives a
- * text node's baseline on the screen when the page knows it better than
- * the boxes do (a PDF's own); boxes are then placed on it. */
+/** What a page knows about a piece of its text better than its boxes. */
+export interface TextAbout {
+  /** Its baseline on the screen (a PDF's own); boxes are placed on it. */
+  baseline: number | null;
+  /** Its characters as what they are, when its font does not say (see
+   * `texfonts`); null for one that cannot be told. */
+  char?: (ch: string) => string | null;
+}
+
+/** The characters of a selection with their boxes. */
 export function glyphsOf(
   range: Range,
   limit = 2000,
-  baselineOf?: (node: Node) => number | null,
+  about?: (node: Node) => TextAbout | null,
 ): Glyph[] {
   const out: Glyph[] = [];
   const root = range.commonAncestorContainer;
@@ -46,14 +53,19 @@ export function glyphsOf(
     const text = node.textContent ?? "";
     const start = node === range.startContainer ? range.startOffset : 0;
     const end = node === range.endContainer ? range.endOffset : text.length;
-    const line = baselineOf?.(node) ?? null;
+    const known = about?.(node) ?? null;
+    const line = known?.baseline ?? null;
     // A box whose baseline is `line` (see `base`).
     const top = (r: DOMRect) => (line === null ? r.top : line - r.height * BASE);
     let i = start;
     while (i < end && out.length < limit) {
       const cp = text.codePointAt(i) ?? 0;
       const len = cp > 0xffff ? 2 : 1;
-      const ch = text.slice(i, i + len);
+      const given = text.slice(i, i + len);
+      const read = known?.char ? (known.char(given) ?? given) : given;
+      // A symbol's size comes with it ("∑︂").
+      const ch = read.replace(/[\uFE00-\uFE0F]/g, "") || read;
+      const sized = ch !== read;
       // Variation selectors and zero-width characters have no box of
       // their own (TeX writes "∑︁").
       if (/^[\uFE00-\uFE0F]$/.test(ch)) {
@@ -63,12 +75,15 @@ export function glyphsOf(
         one.setStart(node, i);
         one.setEnd(node, i + len);
         const r = one.getBoundingClientRect();
-        if (r.width > 0 && r.height > 0)
-          out.push({ ch, x: r.left, y: top(r), w: r.width, h: r.height });
+        // A character given by its number may be one with no width of
+        // its own in the page's text (a control character).
+        const w = r.width || (read !== given ? r.height * 0.4 : 0);
+        if (w > 0 && r.height > 0 && ch !== NOT)
+          out.push({ ch, x: r.left, y: top(r), w, h: r.height, ...(sized && { sized }) });
         // TeX's crossing-out stroke takes no room of its own: it is drawn
         // over the relation after it.
         else if (ch === NOT && r.height > 0)
-          out.push({ ch, x: r.left, y: top(r), w: 0, h: r.height });
+          out.push({ ch, x: r.left + r.width / 2, y: top(r), w: 0, h: r.height });
       }
       i += len;
     }
