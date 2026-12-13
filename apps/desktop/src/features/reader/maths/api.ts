@@ -37,5 +37,16 @@ export function useRemoveMathsModel() {
 
 export const cancelMathsDownload = () => commands.cancelMathsDownload();
 
+let opener: (() => void) | null = null;
+
+/** Lets the app open Settings › Writing, where the maths reader is. */
+export function setMathsSettingsOpener(fn: () => void) {
+  opener = fn;
+}
+
+export function openMathsSettings() {
+  opener?.();
+}
+
 /** A picture (data URL) of maths as LaTeX. */
 export const mathsFromPicture = (dataUrl: string) => unwrap(commands.mathsFromPicture(dataUrl));

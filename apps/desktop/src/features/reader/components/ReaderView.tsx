@@ -99,7 +99,7 @@ import { CompareDialog } from "../compare/CompareDialog";
 import { useReadAloud } from "../speech/useReadAloud";
 import { AudiobookView } from "../listening/AudiobookView";
 import { CaptureDialog, CaptureViewer } from "../capture";
-import { mathsFromPicture, useMathsSettings } from "../maths/api";
+import { mathsFromPicture, openMathsSettings, useMathsSettings } from "../maths/api";
 import { AddLinkDialog, CopyViewer, LinksPanel, linkOf, type LinkInfo } from "../weblinks";
 import { useListening } from "../listening/store";
 import { AddToLibraryDialog, openBook } from "@/features/feeds";
@@ -109,7 +109,7 @@ import { ListenBar, type ListenMode } from "../listening/ListenBar";
 import { FocusOverlay } from "../adhd/FocusOverlay";
 import { ZoomSlider } from "./ZoomSlider";
 import { useAdhd, useAdhdPause } from "../adhd/state";
-import { pdfAnnots } from "@/readers";
+import { pdfAnnots, type Untrusted } from "@/readers";
 import { useQuery } from "@tanstack/react-query";
 import { unwrap } from "@/lib/ipc";
 import "@/readers/reader.css";
@@ -120,6 +120,26 @@ const keys = (id: ActionId) => keysLabel(shortcutFor(id), platform);
 // PDFs zoom in steps of 25%, from 25% to 1000%.
 const PDF_STEPS = Array.from({ length: 40 }, (_, i) => (i + 1) * 0.25);
 const TEXT_STEPS = [0.8, 0.9, 1, 1.1, 1.2, 1.35, 1.5, 1.7, 2];
+
+/** A formula shown as LaTeX. */
+type MathShown = {
+  latex: string;
+  rect: DOMRect;
+  from: "book" | "text" | "picture";
+  /** Where the maths is on the page, to read it from the picture. */
+  area?: DOMRect;
+  /** Why the page's text could not be trusted for it. */
+  untrusted?: Untrusted | null;
+  /** Read from the picture for that reason: what the text gave. */
+  fromText?: MathShown;
+};
+
+/** A selection's box with a little room around it, for limits and roots,
+ * to read it from the picture. */
+function around(a: DOMRect): DOMRect {
+  const pad = Math.max(6, a.height * 0.6);
+  return new DOMRect(a.x - pad, a.y - pad, a.width + 2 * pad, a.height + 2 * pad);
+}
 
 function stepZoom(current: number, steps: number[], dir: 1 | -1): number {
   if (dir > 0) return steps.find((s) => s > current + 0.01) ?? steps[steps.length - 1]!;
@@ -233,13 +253,7 @@ function BookReader({ tab, active }: { tab: BookTab; active: boolean }) {
   const [notebookOpen, setNotebookOpenRaw] = useState(false);
   // A formula shown as LaTeX (clicked, or rebuilt from selected text).
   const [lookup, setLookup] = useState<{ query: string; rect: DOMRect } | null>(null);
-  const [math, setMath] = useState<{
-    latex: string;
-    rect: DOMRect;
-    from: "book" | "text" | "picture";
-    /** Where the maths is on the page, to read it from the picture. */
-    area?: DOMRect;
-  } | null>(null);
+  const [math, setMath] = useState<MathShown | null>(null);
   const [canvasOpen, setCanvasOpenRaw] = useState(false);
   // The notebook and the canvas share the right side: one at a time.
   const setNotebookOpen = (v: boolean | ((o: boolean) => boolean)) =>
@@ -984,8 +998,10 @@ function BookReader({ tab, active }: { tab: BookTab; active: boolean }) {
     );
     if (rect) await readMathsIn(rect);
   };
-  /** Reads the maths in a part of the page with the maths model. */
-  const readMathsIn = async (rect: DOMRect) => {
+  /** Reads the maths in a part of the page with the maths model. With
+   * `fromText`, the page's text could not be trusted: what it gave is
+   * kept to go back to, and shown if the picture gives nothing. */
+  const readMathsIn = async (rect: DOMRect, fromText?: MathShown) => {
     const renderer = r();
     if (!renderer?.clipPicture) return;
     const clip = await renderer.clipPicture(rect);
@@ -996,9 +1012,12 @@ function BookReader({ tab, active }: { tab: BookTab; active: boolean }) {
     setReadingMaths(true);
     try {
       const latex = await mathsFromPicture(clip.dataUrl);
-      if (!latex.trim()) toast("No maths was found in the box");
-      else setMath({ latex, rect, from: "picture" });
+      if (latex.trim())
+        setMath({ latex, rect, from: "picture", untrusted: fromText?.untrusted, fromText });
+      else if (fromText) setMath(fromText);
+      else toast("No maths was found in the box");
     } catch (e) {
+      if (fromText) setMath(fromText);
       toast.error("Could not read the maths", { description: String((e as Error).message ?? e) });
     } finally {
       setReadingMaths(false);
@@ -1978,14 +1997,22 @@ function BookReader({ tab, active }: { tab: BookTab; active: boolean }) {
               ? () => {
                   const a = math.area!;
                   setMath(null);
-                  // A little room around the selection, for limits and roots.
-                  const pad = Math.max(6, a.height * 0.6);
-                  void readMathsIn(
-                    new DOMRect(a.x - pad, a.y - pad, a.width + 2 * pad, a.height + 2 * pad),
-                  );
+                  void readMathsIn(around(a));
                 }
               : undefined
           }
+          untrusted={math.untrusted}
+          onText={math.fromText ? () => setMath(math.fromText!) : undefined}
+          onGetReader={
+            math.from === "text" && math.untrusted && !(mathsModel?.on && mathsModel.downloaded)
+              ? () => {
+                  setMath(null);
+                  openMathsSettings();
+                }
+              : undefined
+          }
+          readerDownloaded={mathsModel?.downloaded}
+          readerSizeMb={mathsModel?.sizeMb}
           onClose={() => setMath(null)}
           onNotebook={(block) => {
             setMath(null);
@@ -2121,14 +2148,20 @@ function BookReader({ tab, active }: { tab: BookTab; active: boolean }) {
             // PDFs and scans: rebuilt from where the characters sit, so
             // limits, scripts and fractions come through.
             const laid = selection.glyphs ? layoutToLatex(selection.glyphs()) : "";
-            setMath({
+            const fromText: MathShown = {
               latex: laid || textToLatex(selection.quote.exact ?? ""),
               rect: selection.rect,
               from: "text",
               area: selection.glyphs ? selection.rect : undefined,
-            });
+              untrusted: selection.untrusted?.() ?? null,
+            };
             r()?.clearSelection();
             setSelection(null);
+            // A scan, or fonts that do not say what their characters are:
+            // the picture is the better source, when the maths reader is on.
+            if (fromText.untrusted && fromText.area && mathsModel?.on && mathsModel.downloaded)
+              void readMathsIn(around(fromText.area), fromText);
+            else setMath(fromText);
           }}
           onLookUp={
             (selection.quote.exact ?? "").trim().length > 0 &&

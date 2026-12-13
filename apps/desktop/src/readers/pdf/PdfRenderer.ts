@@ -30,6 +30,7 @@ import {
   type Renderer,
   type RendererEvents,
   type TocItem,
+  type Untrusted,
   type ZoomValue,
   drawnClass,
   highlightAt,
@@ -71,7 +72,10 @@ export class PdfRenderer implements Renderer {
   private ocrPages = new Set<number>();
   /** Where each piece of a page's text sits: its baseline from the top of
    * the page and the page's height, in PDF units. */
-  private baselines = new WeakMap<Element, { fromTop: number; height: number }>();
+  private baselines = new WeakMap<
+    Element,
+    { fromTop: number; height: number; font: string; page: number }
+  >();
   private ocrWords = new Map<number, WordDto[]>();
   private ocrTexts: string[] | null = null;
   /** The sentence read aloud: its page and line boxes. */
@@ -118,6 +122,8 @@ export class PdfRenderer implements Renderer {
       disableAutoFetch: true,
       disableStream: true,
       rangeChunkSize: 1 << 20,
+      // Keeps fonts' names, to tell TeX's maths fonts (see `untrusted`).
+      fontExtraProperties: true,
       ...PDF_ASSETS,
     });
     this.cleanup.push(() => void task.destroy());
@@ -421,6 +427,7 @@ export class PdfRenderer implements Renderer {
       position: (page - 1 + (rects[0]?.[1] ?? 0)) / pages,
       rect: range.getBoundingClientRect(),
       glyphs: () => glyphsOf(copy, undefined, (node) => this.baselineOf(node)),
+      untrusted: () => this.untrusted(copy, page),
     });
   }
 
@@ -446,8 +453,47 @@ export class PdfRenderer implements Renderer {
     const [, bottom, , top] = page.view as [number, number, number, number];
     const height = top - bottom;
     spans.forEach((span, i) =>
-      this.baselines.set(span, { fromTop: top - (items[i]!.transform[5] as number), height }),
+      this.baselines.set(span, {
+        fromTop: top - (items[i]!.transform[5] as number),
+        height,
+        font: items[i]!.fontName,
+        page: pageNumber,
+      }),
     );
+  }
+
+  /**
+   * Whether the selected characters can be trusted for maths: not on a
+   * page read with OCR, and not from TeX's maths fonts when the PDF does
+   * not say what their characters are. Those fonts then give plain
+   * letters and digits for their symbols ("X" for ∑, "6" for the stroke
+   * of ≠, "0" for a prime); said properly, they are symbols.
+   */
+  private untrusted(range: Range, page: number): Untrusted | null {
+    if (this.ocrPages.has(page)) return "scan";
+    const root = range.commonAncestorContainer;
+    const walker = document.createTreeWalker(
+      root.nodeType === Node.TEXT_NODE ? (root.parentNode ?? root) : root,
+      NodeFilter.SHOW_TEXT,
+    );
+    for (let node = walker.nextNode(); node; node = walker.nextNode()) {
+      if (!range.intersectsNode(node)) continue;
+      const span = node.parentElement?.closest('.textLayer span[role="presentation"]');
+      const at = span && this.baselines.get(span);
+      if (!at) continue;
+      const objs = this.viewer.getPageView(at.page - 1)?.pdfPage?.commonObjs as
+        { has(id: string): boolean; get(id: string): { name?: string } } | undefined;
+      const name = objs?.has(at.font) ? (objs.get(at.font).name ?? "") : "";
+      const family = name.replace(/^[A-Z]{6}\+/, "").toUpperCase();
+      const text = node.textContent ?? "";
+      const plain = /^(CMEX|MSAM)/.test(family)
+        ? /[A-Za-z0-9]|(?![\t\n\r])\p{Cc}/u
+        : /^(CMSY|MSBM)/.test(family)
+          ? /[0-9]|(?![\t\n\r])\p{Cc}/u
+          : null;
+      if (plain?.test(text)) return "fonts";
+    }
+    return null;
   }
 
   /** A text node's baseline on the screen, if known. */

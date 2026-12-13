@@ -88,7 +88,13 @@ import {
   useProfilePrefs,
   useSignOut,
 } from "@/features/profiles";
-import { ReaderView, flushSession, setVoicesSettingsOpener, useSession } from "@/features/reader";
+import {
+  ReaderView,
+  flushSession,
+  setMathsSettingsOpener,
+  setVoicesSettingsOpener,
+  useSession,
+} from "@/features/reader";
 import {
   SettingsPage,
   ShortcutsSheet,
@@ -277,6 +283,7 @@ export function AppShell({ library, session }: { library: LibrarySummary; sessio
     [],
   );
   useEffect(() => setPodcastSettingsOpener(() => useUi.getState().openSettings("online")), []);
+  useEffect(() => setMathsSettingsOpener(() => useUi.getState().openSettings("writing")), []);
 
   useShortcut("palette.open", () => ui.setPaletteOpen(true));
   useShortcut("settings.open", () => ui.openSettings());

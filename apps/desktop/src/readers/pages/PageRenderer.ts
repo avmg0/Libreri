@@ -450,6 +450,8 @@ export class PageRenderer implements Renderer {
       position: (page - 1 + (rects[0]?.[1] ?? 0)) / this.slots.length,
       rect: range.getBoundingClientRect(),
       glyphs: () => glyphsOf(copy),
+      // Scanned pages: their words come from OCR, which knows no maths.
+      untrusted: () => "scan",
     });
   }
 

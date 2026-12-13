@@ -55,7 +55,13 @@ export interface SelectionInfo {
   /** Page-based books: the selected characters with their boxes, for
    * rebuilding maths as LaTeX. */
   glyphs?: () => Glyph[];
+  /** Why those characters cannot be trusted for maths, if they cannot:
+   * the page is a scan (its text came from OCR), or the PDF's maths fonts
+   * do not say what their characters are (∑ comes out as "X"). */
+  untrusted?: () => Untrusted | null;
 }
+
+export type Untrusted = "scan" | "fonts";
 
 export interface FindResult {
   current: number;

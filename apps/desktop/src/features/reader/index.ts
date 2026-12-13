@@ -12,6 +12,7 @@ export {
   useMathsSettings,
   useRemoveMathsModel,
   useSetMathsFromPictures,
+  setMathsSettingsOpener,
 } from "./maths/api";
 export {
   cancelVoiceDownload,
