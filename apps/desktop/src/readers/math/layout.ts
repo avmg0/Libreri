@@ -21,8 +21,18 @@ export interface Glyph {
   sized?: boolean;
 }
 
-/** The characters of a selection with their boxes. */
-export function glyphsOf(range: Range, limit = 2000): Glyph[] {
+/** How far down a character's box its baseline is, as a share of the box
+ * (fonts leave room below for descenders). */
+const BASE = 0.78;
+
+/** The characters of a selection with their boxes. `baselineOf` gives a
+ * text node's baseline on the screen when the page knows it better than
+ * the boxes do (a PDF's own); boxes are then placed on it. */
+export function glyphsOf(
+  range: Range,
+  limit = 2000,
+  baselineOf?: (node: Node) => number | null,
+): Glyph[] {
   const out: Glyph[] = [];
   const root = range.commonAncestorContainer;
   const doc = root.ownerDocument ?? document;
@@ -36,6 +46,9 @@ export function glyphsOf(range: Range, limit = 2000): Glyph[] {
     const text = node.textContent ?? "";
     const start = node === range.startContainer ? range.startOffset : 0;
     const end = node === range.endContainer ? range.endOffset : text.length;
+    const line = baselineOf?.(node) ?? null;
+    // A box whose baseline is `line` (see `base`).
+    const top = (r: DOMRect) => (line === null ? r.top : line - r.height * BASE);
     let i = start;
     while (i < end && out.length < limit) {
       const cp = text.codePointAt(i) ?? 0;
@@ -51,11 +64,11 @@ export function glyphsOf(range: Range, limit = 2000): Glyph[] {
         one.setEnd(node, i + len);
         const r = one.getBoundingClientRect();
         if (r.width > 0 && r.height > 0)
-          out.push({ ch, x: r.left, y: r.top, w: r.width, h: r.height });
+          out.push({ ch, x: r.left, y: top(r), w: r.width, h: r.height });
         // TeX's crossing-out stroke takes no room of its own: it is drawn
         // over the relation after it.
         else if (ch === NOT && r.height > 0)
-          out.push({ ch, x: r.left, y: r.top, w: 0, h: r.height });
+          out.push({ ch, x: r.left, y: top(r), w: 0, h: r.height });
       }
       i += len;
     }
@@ -66,7 +79,7 @@ export function glyphsOf(range: Range, limit = 2000): Glyph[] {
 /** Where a character sits: its box's bottom less the room fonts leave
  * below the baseline. Comparing baselines, not box centres, keeps a small
  * digit on the line level with a large letter. */
-const base = (g: Glyph) => g.y + g.h * 0.78;
+const base = (g: Glyph) => g.y + g.h * BASE;
 
 const BIG = new Set([..."∑∏∐∫∬∭∮⋃⋂⨁⨂⨀⋁⋀"]);
 const isBig = (g: Glyph) => BIG.has(g.ch);

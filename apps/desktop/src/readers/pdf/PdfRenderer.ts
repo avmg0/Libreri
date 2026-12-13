@@ -12,7 +12,8 @@ import { clearPageBionic, drawPageBionic } from "../pageBionic";
 import type { BionicOptions } from "../focus";
 import { clipFrom } from "../clip";
 import { glyphsOf } from "../math/layout";
-import type { PDFDocumentProxy } from "pdfjs-dist";
+import type { PDFDocumentProxy, PDFPageProxy } from "pdfjs-dist";
+import type { TextItem } from "pdfjs-dist/types/src/display/api";
 import { commands, unwrap, type Annotation, type WordDto } from "@/lib/ipc";
 import type { MarkupLayer } from "../markup/MarkupLayer";
 import { findHits, matchRects, wordLayer } from "../ocrText";
@@ -68,6 +69,9 @@ export class PdfRenderer implements Renderer {
   private markup: MarkupLayer | null = null;
   /** Pages read with OCR (scans): they get a hidden text layer. */
   private ocrPages = new Set<number>();
+  /** Where each piece of a page's text sits: its baseline from the top of
+   * the page and the page's height, in PDF units. */
+  private baselines = new WeakMap<Element, { fromTop: number; height: number }>();
   private ocrWords = new Map<number, WordDto[]>();
   private ocrTexts: string[] | null = null;
   /** The sentence read aloud: its page and line boxes. */
@@ -165,9 +169,10 @@ export class PdfRenderer implements Renderer {
     resize.observe(this.container);
     this.cleanup.push(() => resize.disconnect());
     this.container.addEventListener("scroll", this.onScroll, { passive: true });
-    this.bus.on("textlayerrendered", ({ pageNumber }: { pageNumber: number }) =>
-      this.drawPage(pageNumber),
-    );
+    this.bus.on("textlayerrendered", ({ pageNumber }: { pageNumber: number }) => {
+      this.drawPage(pageNumber);
+      void this.noteBaselines(pageNumber);
+    });
     this.bus.on("pagerendered", ({ pageNumber }: { pageNumber: number }) =>
       this.drawPage(pageNumber),
     );
@@ -415,8 +420,44 @@ export class PdfRenderer implements Renderer {
       label: `p. ${this.pageLabel(page)}`,
       position: (page - 1 + (rects[0]?.[1] ?? 0)) / pages,
       rect: range.getBoundingClientRect(),
-      glyphs: () => glyphsOf(copy),
+      glyphs: () => glyphsOf(copy, undefined, (node) => this.baselineOf(node)),
     });
+  }
+
+  /**
+   * Notes the baseline of each piece of text on a page, from the PDF
+   * itself. The text layer places text by its top, worked out from the
+   * font's height, which differs between fonts and browsers; a small
+   * subscript can end up looking raised. The baseline does not.
+   */
+  private async noteBaselines(pageNumber: number) {
+    const view = this.viewer.getPageView(pageNumber - 1);
+    const layer = view?.textLayer?.div as HTMLElement | undefined;
+    if (!view || !layer || view.viewport.rotation % 360 !== 0) return;
+    const page = view.pdfPage as PDFPageProxy;
+    const content = await page.getTextContent({
+      includeMarkedContent: true,
+      disableNormalization: true,
+    });
+    const items = content.items.filter((i): i is TextItem => "str" in i && i.str !== "");
+    // The layer has a span for each piece of text with something in it.
+    const spans = layer.querySelectorAll(':scope span[role="presentation"]');
+    if (spans.length !== items.length) return;
+    const [, bottom, , top] = page.view as [number, number, number, number];
+    const height = top - bottom;
+    spans.forEach((span, i) =>
+      this.baselines.set(span, { fromTop: top - (items[i]!.transform[5] as number), height }),
+    );
+  }
+
+  /** A text node's baseline on the screen, if known. */
+  private baselineOf(node: Node): number | null {
+    const span = node.parentElement?.closest('.textLayer span[role="presentation"]');
+    const at = span && this.baselines.get(span);
+    const layer = span?.closest(".textLayer");
+    if (!at || !layer) return null;
+    const box = layer.getBoundingClientRect();
+    return box.top + (at.fromTop / at.height) * box.height;
   }
 
   private hoverHighlights(e: PointerEvent) {
