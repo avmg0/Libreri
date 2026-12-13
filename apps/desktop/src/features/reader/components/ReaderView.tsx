@@ -100,6 +100,7 @@ import { useReadAloud } from "../speech/useReadAloud";
 import { AudiobookView } from "../listening/AudiobookView";
 import { CaptureDialog, CaptureViewer } from "../capture";
 import { mathsFromPicture, openMathsSettings, useMathsSettings } from "../maths/api";
+import { useHighlightUndo } from "../highlightUndo";
 import { AddLinkDialog, CopyViewer, LinksPanel, linkOf, type LinkInfo } from "../weblinks";
 import { useListening } from "../listening/store";
 import { AddToLibraryDialog, openBook } from "@/features/feeds";
@@ -217,6 +218,10 @@ function BookReader({ tab, active }: { tab: BookTab; active: boolean }) {
   const { data: annotations = [] } = useAnnotations(bookId);
   const saveAnnotation = useSaveAnnotation(bookId);
   const deleteAnnotation = useDeleteAnnotation(bookId);
+  const highlightUndo = useHighlightUndo({
+    save: (a) => saveAnnotation.mutate(a),
+    remove: (id) => deleteAnnotation.mutate(id),
+  });
   const prefs = useReaderPrefs();
   const profilePrefs = useProfilePrefs((s) => s.prefs);
   const appDark = useAppDark();
@@ -883,12 +888,52 @@ function BookReader({ tab, active }: { tab: BookTab; active: boolean }) {
       modifiedAt: "",
     };
     saveAnnotation.mutate(a, {
-      onSuccess: (saved) => then?.(saved),
+      onSuccess: (saved) => {
+        highlightUndo.added(saved);
+        then?.(saved);
+      },
       onError: (e) => toast.error("Could not save the highlight", { description: String(e) }),
     });
     r()?.clearSelection();
     setSelection(null);
   };
+
+  /** The highlights a selection touches (to remove or recolour them). */
+  const touched = useMemo(
+    () =>
+      selection?.touches
+        ? annotations.filter((a) => a.kind === "highlight" && selection.touches!().includes(a.id))
+        : [],
+    [selection, annotations],
+  );
+  const removeTouched = () => {
+    for (const a of touched) deleteAnnotation.mutate(a.id);
+    highlightUndo.removed(touched);
+    r()?.clearSelection();
+    setSelection(null);
+  };
+  const recolourTouched = (color: HighlightColor) => {
+    for (const a of touched) saveAnnotation.mutate({ ...a, color });
+    highlightUndo.changed(touched, "highlight recoloured");
+    r()?.clearSelection();
+    setSelection(null);
+  };
+  // ⌘Z / Ctrl+Z: undo the last change to highlights (not while drawing
+  // markup or editing pages, which have their own undo).
+  useEffect(() => {
+    if (!active) return;
+    const onKey = (e: KeyboardEvent) => {
+      if (e.defaultPrevented || e.key.toLowerCase() !== "z" || e.shiftKey || e.altKey) return;
+      if (!(platform === "mac" ? e.metaKey : e.ctrlKey)) return;
+      const t = e.target as HTMLElement | null;
+      if (t && (t.tagName === "INPUT" || t.tagName === "TEXTAREA" || t.isContentEditable)) return;
+      if (editing || markup.active || !highlightUndo.last) return;
+      e.preventDefault();
+      highlightUndo.undo();
+    };
+    window.addEventListener("keydown", onKey);
+    return () => window.removeEventListener("keydown", onKey);
+  }, [active, editing, markup.active, highlightUndo]);
 
   // Voice notes: about the selected text, or about the place being read.
   const voice = useVoiceNote(book?.metadata.language);
@@ -1759,7 +1804,10 @@ function BookReader({ tab, active }: { tab: BookTab; active: boolean }) {
               annotations={annotations}
               onGo={(target) => jump(() => r()?.goTo(target))}
               onShow={(a) => jump(() => r()?.showAnnotation(a))}
-              onDelete={(a) => deleteAnnotation.mutate(a.id)}
+              onDelete={(a) => {
+                deleteAnnotation.mutate(a.id);
+                highlightUndo.removed([a]);
+              }}
               onOpenCapture={(path, title) => setViewing({ path, title })}
               linkCount={links.length}
               links={
@@ -2135,13 +2183,32 @@ function BookReader({ tab, active }: { tab: BookTab; active: boolean }) {
         <SelectionMenu
           rect={selection.rect}
           notes={!doc}
-          onHighlight={(c) => highlightFromSelection(c)}
-          onComment={() =>
+          onHighlight={(c) => (touched.length ? recolourTouched(c) : highlightFromSelection(c))}
+          removeCount={touched.length}
+          onRemove={removeTouched}
+          undoWhat={highlightUndo.last}
+          onUndo={highlightUndo.undo}
+          onComment={() => {
+            // Over a highlight: comment on it rather than adding another.
+            if (touched[0]) {
+              setMenu({ id: touched[0].id, rect: selection.rect, edit: true });
+              r()?.clearSelection();
+              setSelection(null);
+              return;
+            }
             highlightFromSelection(profilePrefs.notes.defaultColor, (saved) =>
               setMenu({ id: saved.id, rect: selection.rect, edit: true }),
-            )
-          }
-          onNotebook={() => highlightFromSelection(profilePrefs.notes.defaultColor, addToNotebook)}
+            );
+          }}
+          onNotebook={() => {
+            if (touched[0]) {
+              addToNotebook(touched[0]);
+              r()?.clearSelection();
+              setSelection(null);
+              return;
+            }
+            highlightFromSelection(profilePrefs.notes.defaultColor, addToNotebook);
+          }}
           onVoice={() => startVoice(true)}
           onLink={() => startLink(true)}
           onLatex={() => {
@@ -2188,7 +2255,21 @@ function BookReader({ tab, active }: { tab: BookTab; active: boolean }) {
           rect={menu.rect}
           startEditing={menu.edit}
           lang={book?.metadata.language}
-          onChange={(a) => saveAnnotation.mutate(a)}
+          onChange={(a) => {
+            const before = annotations.find((x) => x.id === a.id);
+            saveAnnotation.mutate(a);
+            if (before)
+              highlightUndo.changed(
+                [before],
+                a.color !== before.color
+                  ? "highlight recoloured"
+                  : (a.note ?? "") !== (before.note ?? "")
+                    ? before.note
+                      ? "comment changed"
+                      : "comment added"
+                    : "highlight changed",
+              );
+          }}
           onNotebook={(a) => {
             setMenu(null);
             addToNotebook(a);
@@ -2196,6 +2277,12 @@ function BookReader({ tab, active }: { tab: BookTab; active: boolean }) {
           onDelete={(a) => {
             setMenu(null);
             deleteAnnotation.mutate(a.id);
+            highlightUndo.removed([a]);
+          }}
+          undoWhat={highlightUndo.last}
+          onUndo={() => {
+            setMenu(null);
+            highlightUndo.undo();
           }}
           onClose={() => setMenu(null)}
           onLink={(a, what) => {

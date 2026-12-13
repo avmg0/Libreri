@@ -178,6 +178,16 @@ export class DocumentRenderer implements Renderer {
         label: this.sectionAt(range.getBoundingClientRect().top) ?? "",
         position: all.length ? start / all.length : 0,
         rect: range.getBoundingClientRect(),
+        touches: () => {
+          const ids = new Set<string>();
+          for (const m of this.article.querySelectorAll<HTMLElement>("mark[data-annotation]")) {
+            // Sharing characters, not only touching at an end.
+            const a = offsetOf(this.article, m, 0);
+            const b = a + (m.textContent ?? "").length;
+            if (a < end && b > start) ids.add(m.dataset.annotation!);
+          }
+          return [...ids];
+        },
       });
     };
     const onUp = () => setTimeout(onSelection, 0);

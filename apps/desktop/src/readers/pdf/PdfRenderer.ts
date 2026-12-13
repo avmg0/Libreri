@@ -35,6 +35,7 @@ import {
   type ZoomValue,
   drawnClass,
   highlightAt,
+  highlightsUnder,
   isDrawn,
 } from "../types";
 import { PDF_ASSETS } from "./assets";
@@ -431,6 +432,7 @@ export class PdfRenderer implements Renderer {
       rect: range.getBoundingClientRect(),
       glyphs: () => glyphsOf(copy, undefined, (node) => this.aboutText(node)),
       untrusted: () => this.untrusted(copy, page),
+      touches: () => highlightsUnder(this.container, copy.getClientRects()),
     });
   }
 

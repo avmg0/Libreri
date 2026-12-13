@@ -34,6 +34,7 @@ import {
   type ZoomValue,
   drawnClass,
   highlightAt,
+  highlightsUnder,
   isDrawn,
 } from "../types";
 import { WordSpeech, type Box as SpeechBox } from "../speech/words";
@@ -452,6 +453,7 @@ export class PageRenderer implements Renderer {
       glyphs: () => glyphsOf(copy),
       // Scanned pages: their words come from OCR, which knows no maths.
       untrusted: () => "scan",
+      touches: () => highlightsUnder(this.scroller, copy.getClientRects()),
     });
   }
 

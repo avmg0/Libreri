@@ -59,6 +59,8 @@ export interface SelectionInfo {
    * the page is a scan (its text came from OCR), or the PDF's maths fonts
    * do not say what their characters are (∑ comes out as "X"). */
   untrusted?: () => Untrusted | null;
+  /** The marks (highlights and the like) the selection touches. */
+  touches?: () => string[];
 }
 
 export type Untrusted = "scan" | "fonts";
@@ -205,6 +207,23 @@ export type { Annotation };
 /** The drawn annotation (a `.lb-pdf-hl` box) under a point on the screen.
  * Found by position: the boxes let clicks through to the text below (so it
  * can be selected), which also hides them from `elementsFromPoint`. */
+/** The marks drawn under `rects` (a selection's lines): those sharing
+ * most of a line's height and some of its width. */
+export function highlightsUnder(root: HTMLElement, rects: Iterable<DOMRect>): string[] {
+  const lines = [...rects].filter((r) => r.width > 1 && r.height > 1);
+  const ids = new Set<string>();
+  for (const el of root.querySelectorAll<HTMLElement>(".lb-pdf-hl[data-annotation]")) {
+    const h = el.getBoundingClientRect();
+    const hit = lines.some((r) => {
+      const across = Math.min(r.right, h.right) - Math.max(r.left, h.left);
+      const down = Math.min(r.bottom, h.bottom) - Math.max(r.top, h.top);
+      return across > 2 && down > 0.5 * Math.min(r.height, h.height);
+    });
+    if (hit) ids.add(el.dataset.annotation!);
+  }
+  return [...ids];
+}
+
 export function highlightAt(root: HTMLElement, x: number, y: number): HTMLElement | null {
   let best: HTMLElement | null = null;
   let area = Infinity;

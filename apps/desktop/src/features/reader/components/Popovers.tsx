@@ -9,8 +9,10 @@ import {
   Mic,
   NotebookPen,
   Play,
+  Eraser,
   Sigma,
   Trash2,
+  Undo2,
 } from "lucide-react";
 import { MathText } from "@/components/MathText";
 import { Button } from "@/components/ui/button";
@@ -19,6 +21,7 @@ import { DictateButton, VoicePlayer, voiceOf } from "@/features/speech";
 import { SpellTextarea } from "@/features/spell";
 import type { Annotation, HighlightColor } from "@/lib/ipc";
 import { hasMath } from "@/lib/math";
+import { platform } from "@/lib/shortcuts";
 import { HIGHLIGHT_COLORS, highlightFill } from "@/readers";
 import { cn } from "@/lib/utils";
 import { LinkCard, formatTime, linkOf, playable } from "../weblinks";
@@ -121,10 +124,15 @@ function Swatches({
   );
 }
 
-/** Shown after selecting text: highlight in a colour, comment, notebook, copy. */
+/** Shown after selecting text: highlight in a colour, comment, notebook, copy;
+ * over highlights, remove them; undo the last change to highlights. */
 export function SelectionMenu({
   rect,
   onHighlight,
+  removeCount = 0,
+  onRemove,
+  undoWhat,
+  onUndo,
   onComment,
   onNotebook,
   onVoice,
@@ -138,6 +146,12 @@ export function SelectionMenu({
   /** Look up the selected word or name (dictionary, Wikipedia). */
   onLookUp?: () => void;
   rect: DOMRect;
+  /** How many highlights the selection touches, and removing them. */
+  removeCount?: number;
+  onRemove?: () => void;
+  /** What undo would undo ("highlight added"), or nothing to undo. */
+  undoWhat?: string | null;
+  onUndo?: () => void;
   /** Highlights, comments and notes (not for downloads outside the library). */
   notes?: boolean;
   onHighlight: (c: HighlightColor) => void;
@@ -161,6 +175,11 @@ export function SelectionMenu({
           t.isContentEditable)
       )
         return;
+      if ((e.key === "Backspace" || e.key === "Delete") && removeCount && onRemove) {
+        e.preventDefault();
+        onRemove();
+        return;
+      }
       const n = Number(e.key);
       if (notes && n >= 1 && n <= 4 && !e.ctrlKey && !e.metaKey && !e.altKey) {
         e.preventDefault();
@@ -169,13 +188,27 @@ export function SelectionMenu({
     };
     window.addEventListener("keydown", onKey);
     return () => window.removeEventListener("keydown", onKey);
-  }, [onHighlight, notes]);
+  }, [onHighlight, notes, removeCount, onRemove]);
   return (
     <Floating rect={rect} onClose={onClose}>
       <div className="flex items-center gap-1">
         {notes && (
           <>
             <Swatches onPick={onHighlight} />
+            {removeCount > 0 && onRemove && (
+              <Button
+                variant="ghost"
+                size="icon"
+                className="text-red-500 hover:text-red-600 dark:text-red-400"
+                aria-label={
+                  removeCount === 1 ? "Remove highlight" : `Remove ${removeCount} highlights`
+                }
+                title={`${removeCount === 1 ? "Remove highlight" : `Remove ${removeCount} highlights`} (⌫)`}
+                onClick={onRemove}
+              >
+                <Eraser />
+              </Button>
+            )}
             <div className="mx-0.5 h-6 w-px bg-border" />
             <Button
               variant="ghost"
@@ -238,8 +271,32 @@ export function SelectionMenu({
         <Button variant="ghost" size="icon" aria-label="Copy" title="Copy" onClick={onCopy}>
           <Copy />
         </Button>
+        {notes && onUndo && (
+          <>
+            <div className="mx-0.5 h-6 w-px bg-border" />
+            <UndoButton what={undoWhat ?? null} onUndo={onUndo} />
+          </>
+        )}
       </div>
     </Floating>
+  );
+}
+
+const UNDO_KEYS = platform === "mac" ? "⌘Z" : "Ctrl+Z";
+
+/** Undo the last change to highlights, saying what it was. */
+function UndoButton({ what, onUndo }: { what: string | null; onUndo: () => void }) {
+  return (
+    <Button
+      variant="ghost"
+      size="icon"
+      aria-label={what ? `Undo: ${what}` : "Nothing to undo"}
+      title={what ? `Undo: ${what} (${UNDO_KEYS})` : "Nothing to undo"}
+      disabled={!what}
+      onClick={onUndo}
+    >
+      <Undo2 />
+    </Button>
   );
 }
 
@@ -254,7 +311,12 @@ export function AnnotationMenu({
   onClose,
   lang,
   onLink,
+  undoWhat,
+  onUndo,
 }: {
+  /** What undo would undo, and undoing it (see SelectionMenu). */
+  undoWhat?: string | null;
+  onUndo?: () => void;
   annotation: Annotation;
   rect: DOMRect;
   startEditing: boolean;
@@ -341,6 +403,12 @@ export function AnnotationMenu({
         >
           <Trash2 />
         </Button>
+        {onUndo && (
+          <>
+            <div className="mx-0.5 h-6 w-px bg-border" />
+            <UndoButton what={undoWhat ?? null} onUndo={onUndo} />
+          </>
+        )}
       </div>
       {voice && <VoicePlayer path={voice} className="mt-1 w-64" />}
       {!editing && note.trim() && (

@@ -66,6 +66,7 @@ interface FoliateView extends HTMLElement {
   goLeft(): Promise<void>;
   goRight(): Promise<void>;
   getCFI(index: number, range: Range): string;
+  resolveCFI(cfi: string): { index: number; anchor: (doc: Document) => Range };
   addAnnotation(a: { value: string; color?: string }): Promise<unknown>;
   deleteAnnotation(a: { value: string }): Promise<unknown>;
   search(opts: {
@@ -276,6 +277,7 @@ export class EbookRenderer implements Renderer {
         after.setEnd(doc.body, doc.body.childNodes.length);
         const cfi = this.view.getCFI(index, range);
         const loc = this.view.lastLocation;
+        const picked = range.cloneRange();
         this.events.selection({
           quote: {
             exact,
@@ -288,6 +290,26 @@ export class EbookRenderer implements Renderer {
             : (loc?.tocItem?.label?.trim() ?? ""),
           position: loc?.fraction ?? 0,
           rect: this.toScreen(range.getBoundingClientRect(), doc.defaultView?.frameElement),
+          touches: () => {
+            const ids: string[] = [];
+            const range = picked;
+            for (const [value, a] of this.annotations) {
+              try {
+                const at = this.view.resolveCFI(value);
+                if (at.index !== index) continue;
+                const other = at.anchor(doc);
+                // Sharing characters, not only touching at an end.
+                if (
+                  range.compareBoundaryPoints(Range.START_TO_END, other) > 0 &&
+                  range.compareBoundaryPoints(Range.END_TO_START, other) < 0
+                )
+                  ids.push(a.id);
+              } catch {
+                /* a mark that cannot be placed here */
+              }
+            }
+            return ids;
+          },
         });
       }, 0);
     doc.addEventListener("click", (e) => {
