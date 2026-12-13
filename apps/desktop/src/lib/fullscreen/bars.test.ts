@@ -29,4 +29,18 @@ describe("room for the system's bars over full screen", () => {
       right: 0,
     });
   });
+
+  it("asks macOS where its own bars do not show on the desktop", () => {
+    const desktop = { x: 0, y: 0, width: 1512, height: 982 };
+    const mac = { menu: 37, dockHides: true, dock: 68, dockEdge: "bottom" };
+    expect(barsFrom("mac", screen, desktop, mac)).toEqual({
+      top: 37 + 28,
+      bottom: 68,
+      left: 0,
+      right: 0,
+    });
+    expect(barsFrom("mac", screen, desktop, { ...mac, dockEdge: "right" }).right).toBe(68);
+    // Without the script's answer, the usual menu bar.
+    expect(barsFrom("mac", screen, desktop, null).top).toBe(24 + 28);
+  });
 });

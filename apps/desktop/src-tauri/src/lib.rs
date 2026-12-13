@@ -27,6 +27,7 @@ pub fn specta_builder() -> tauri_specta::Builder<tauri::Wry> {
             commands::app::app_info,
             commands::app::open_external_url,
             commands::app::print_window,
+            commands::app::mac_bars,
             commands::opened::take_opened_files,
             commands::library::plan_library_move,
             commands::library::move_library,

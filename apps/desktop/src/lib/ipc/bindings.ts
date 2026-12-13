@@ -22,6 +22,20 @@ export const commands = {
 	 */
 	printWindow: () => typedError<null, AppError>(__TAURI_INVOKE("print_window")),
 	/**
+	 *  Asks macOS, with a small JavaScript-for-Automation script (built into
+	 *  macOS; nothing to install). Elsewhere, or if it cannot tell, nothing.
+	 */
+	macBars: () => __TAURI_INVOKE<{
+	/**  The menu bar's height in points: the notch's on screens with one. */
+	menu: number | null,
+	/**  The Dock hides until the pointer reaches its edge. */
+	dockHides: boolean,
+	/**  About how far the Dock comes out, in points. */
+	dock: number | null,
+	/**  Where it is: "bottom", "left" or "right". */
+	dockEdge: string,
+} | null>("mac_bars"),
+	/**
 	 *  Hands over the files opened from the computer, each with the library
 	 *  book it already is. Waits (returns nothing) while no library is open.
 	 */
@@ -1910,6 +1924,22 @@ export type Lookup = {
 	/**  Best first. */
 	candidates: Candidate[],
 	errors: SourceError[],
+};
+
+/**
+ *  What macOS says about its own bars, for full-screen reading: they can
+ *  slide over a full-screen window, and the screen's work area does not
+ *  always show them (a hidden menu bar, a Dock that hides).
+ */
+export type MacBars = {
+	/**  The menu bar's height in points: the notch's on screens with one. */
+	menu: number | null,
+	/**  The Dock hides until the pointer reaches its edge. */
+	dockHides: boolean,
+	/**  About how far the Dock comes out, in points. */
+	dock: number | null,
+	/**  Where it is: "bottom", "left" or "right". */
+	dockEdge: string,
 };
 
 /**  Progress of downloading the maths model. */
