@@ -40,6 +40,21 @@ describe("maths as LaTeX", () => {
     expect(textToLatex("α ≤ β₁₂ → ∞")).toBe("\\alpha \\leq \\beta_{12} \\to \\infty");
   });
 
+  it("joins a crossing-out stroke to its relation", () => {
+    // TeX's PDFs put the stroke first, as its own character.
+    expect(textToLatex("a \u0338= b")).toBe("a \\neq b");
+    expect(textToLatex("a\u0338=b")).toBe("a\\neq b");
+    // Unicode's own order, and characters that already have the stroke.
+    expect(textToLatex("a =\u0338 b")).toBe("a \\neq b");
+    expect(textToLatex("x ≠ 0")).toBe("x \\neq 0");
+    expect(textToLatex("x /∈ A, A \u0338⊂ B, f \u0338≡ g")).toBe(
+      "x \\notin A, A \\not\\subset B, f \\not\\equiv g",
+    );
+    expect(textToLatex("a \u0338< b")).toBe("a \\nless b");
+    // A slash that is a division stays one.
+    expect(textToLatex("a/b = c")).toBe("a/b = c");
+  });
+
   it("writes function names as commands", () => {
     expect(textToLatex("sin x + cos y")).toBe("\\sin x + \\cos y");
     expect(textToLatex("sinx")).toBe("\\sin x");

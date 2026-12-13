@@ -139,4 +139,47 @@ describe("layoutToLatex", () => {
       ),
     ).toBe("e^{i\\pi}");
   });
+
+  it("reads a relation with a stroke drawn over it as crossed out", () => {
+    // TeX draws ≠ as "=" with a stroke on top; the stroke takes no room
+    // and is taller than the line.
+    const stroke = (x: number): Glyph => ({ ch: "\u0338", x, y: 88, w: 0, h: 26 });
+    expect(
+      layoutToLatex([
+        ...lay([
+          ["a", 0],
+          ["=", 11],
+          ["b", 22],
+        ]),
+        stroke(11),
+      ]),
+    ).toBe("a\\neq b");
+    // Fonts that say nothing of their characters give the stroke as "6".
+    expect(
+      layoutToLatex([
+        ...lay([
+          ["x", 0],
+          ["6", 11],
+          ["=", 11],
+          ["0", 22],
+        ]),
+      ]),
+    ).toBe("x\\neq 0");
+    // A slash over "∈" is \notin.
+    expect(
+      layoutToLatex(
+        lay([
+          ["x", 0],
+          ["/", 14],
+          ["∈", 11],
+          ["A", 22],
+        ]),
+      ),
+    ).toBe("x\\notin A");
+    // A "6" or "/" beside a relation is a digit or a division.
+    expect(layoutToLatex(lay([["6=6", 0]]))).toBe("6=6");
+    expect(layoutToLatex(lay([["a/b=c", 0]]))).toBe("a/b=c");
+    // A stroke over nothing is dropped.
+    expect(layoutToLatex([...lay([["ab", 0]]), stroke(30)])).toBe("ab");
+  });
 });

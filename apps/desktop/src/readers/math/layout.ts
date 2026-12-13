@@ -7,7 +7,7 @@
  * under a large operator are its limits, and two stacked rows with
  * nothing on the main line between them are a fraction.
  */
-import { textToLatex } from "./latex";
+import { NEGATABLE, NOT, negated, textToLatex } from "./latex";
 
 /** A character and its box on the screen. */
 export interface Glyph {
@@ -52,6 +52,10 @@ export function glyphsOf(range: Range, limit = 2000): Glyph[] {
         const r = one.getBoundingClientRect();
         if (r.width > 0 && r.height > 0)
           out.push({ ch, x: r.left, y: r.top, w: r.width, h: r.height });
+        // TeX's crossing-out stroke takes no room of its own: it is drawn
+        // over the relation after it.
+        else if (ch === NOT && r.height > 0)
+          out.push({ ch, x: r.left, y: r.top, w: 0, h: r.height });
       }
       i += len;
     }
@@ -238,7 +242,7 @@ const ACCENTS: Record<string, string> = {
   "⃗": "\\vec",
 };
 
-const RELATIONS = new Set([..."=<>≤≥≠≈≡∼≅→⇒⇔"]);
+const RELATIONS = new Set([..."=<>≤≥≠≈≡∼≅→⇒⇔∉≮≯≰≱≢≁≇≉⊄⊅⊈⊉"]);
 
 const brace = (s: string) => ([...s].length === 1 ? s : `{${s}}`);
 
@@ -411,7 +415,44 @@ function build(input: Glyph[], depth = 0): string {
     .join("");
 }
 
+/** What a crossing-out stroke can come out as: the stroke itself, a
+ * slash, or (in PDFs whose TeX fonts say nothing of their characters) the
+ * "6" that has the stroke's place in the font. */
+const STROKES = new Set([NOT, "/", "∕", "⧸", "6"]);
+
+/**
+ * Joins each stroke drawn over a relation to it: TeX draws ≠ as "=" with a
+ * stroke on top, a character of its own. Left alone, the stroke is read
+ * as a character (or as a script, being taller than the line) and the
+ * formula comes out wrong.
+ */
+function crossOut(glyphs: Glyph[]): Glyph[] {
+  const gs = glyphs.map((g) => ({ ...g }));
+  const gone = new Set<Glyph>();
+  for (const s of gs) {
+    if (!STROKES.has(s.ch)) continue;
+    const mid = s.x + s.w / 2;
+    // The relation it sits on: across its middle, the two boxes meeting.
+    // A "6" or "/" must sit squarely on it; next to it, it is a digit or
+    // a division.
+    const slack = s.ch === NOT ? 0.6 : 0.3;
+    let best: Glyph | undefined;
+    for (const r of gs) {
+      if (r === s || gone.has(r) || !NEGATABLE.has(r.ch)) continue;
+      const centre = r.x + r.w / 2;
+      const meets = s.y < r.y + r.h && r.y < s.y + s.h;
+      if (!meets || Math.abs(mid - centre) > slack * Math.max(r.w, s.w)) continue;
+      if (!best || Math.abs(mid - centre) < Math.abs(mid - best.x - best.w / 2)) best = r;
+    }
+    if (best) {
+      best.ch = negated(best.ch);
+      gone.add(s);
+    } else if (s.ch === NOT) gone.add(s); // a stray stroke means nothing
+  }
+  return gs.filter((g) => !gone.has(g));
+}
+
 /** LaTeX for characters laid out on a page. */
 export function layoutToLatex(glyphs: Glyph[]): string {
-  return build(glyphs).trim();
+  return build(crossOut(glyphs)).trim();
 }

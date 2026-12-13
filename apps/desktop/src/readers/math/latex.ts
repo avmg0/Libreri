@@ -78,6 +78,34 @@ const SYMBOLS: Record<string, string> = {
   "√": "\\sqrt",
   "∈": "\\in",
   "∉": "\\notin",
+  "∋": "\\ni",
+  "∌": "\\not\\ni",
+  "≮": "\\nless",
+  "≯": "\\ngtr",
+  "≰": "\\nleq",
+  "≱": "\\ngeq",
+  "≢": "\\not\\equiv",
+  "≃": "\\simeq",
+  "≄": "\\not\\simeq",
+  "≁": "\\nsim",
+  "≇": "\\ncong",
+  "≉": "\\not\\approx",
+  "∣": "\\mid",
+  "∤": "\\nmid",
+  "≺": "\\prec",
+  "≻": "\\succ",
+  "⊀": "\\nprec",
+  "⊁": "\\nsucc",
+  "⊄": "\\not\\subset",
+  "⊅": "\\not\\supset",
+  "⊈": "\\nsubseteq",
+  "⊉": "\\nsupseteq",
+  "↛": "\\nrightarrow",
+  "↚": "\\nleftarrow",
+  "↮": "\\nleftrightarrow",
+  "⇏": "\\nRightarrow",
+  "⇍": "\\nLeftarrow",
+  "⇎": "\\nLeftrightarrow",
   "⊂": "\\subset",
   "⊆": "\\subseteq",
   "⊃": "\\supset",
@@ -166,14 +194,58 @@ function plainLetter(ch: string): string {
   return String.fromCharCode(i < 26 ? 65 + i : 97 + i - 26);
 }
 
+/** The stroke that crosses out a relation (≠ is "=" and this). */
+export const NOT = "\u0338";
+
+/** Relations a stroke can cross out. */
+export const NEGATABLE = new Set([..."=<>≤≥≈≡∼≃≅∈∋⊂⊃⊆⊇≺≻∣→←↔⇒⇐⇔"]);
+
+/** A relation crossed out: its own character when Unicode has one
+ * ("=" → "≠", "∈" → "∉"), else the relation followed by the stroke. */
+export function negated(rel: string): string {
+  const one = (rel + NOT).normalize("NFC");
+  return [...one].length === 1 ? one : rel + NOT;
+}
+
+/** Joins the crossing-out stroke to its relation. TeX writes the stroke
+ * first, as its own character ("̸="), where Unicode puts it after; either
+ * way the relation is the one next to it ("a̸=b" is a ≠ b, not a̸ = b). */
+function strokes(text: string): string {
+  const chars = [...text];
+  let out = "";
+  for (let i = 0; i < chars.length; i++) {
+    const ch = chars[i]!;
+    const next = chars[i + 1] === " " ? chars[i + 2] : chars[i + 1];
+    if (ch === NOT) {
+      const prev = [...out].pop();
+      if (next && NEGATABLE.has(next)) {
+        out += negated(next);
+        i += chars[i + 1] === " " ? 2 : 1;
+      } else if (prev && NEGATABLE.has(prev)) {
+        out = out.slice(0, -prev.length) + negated(prev);
+      }
+      continue;
+    }
+    // A slash set over "∈" (\notin in TeX) comes out as "/∈".
+    if (ch === "/" && (next === "∈" || next === "∋")) {
+      out += negated(next);
+      i += chars[i + 1] === " " ? 2 : 1;
+      continue;
+    }
+    out += ch;
+  }
+  return out;
+}
+
 /** A symbol's LaTeX, with a space after a command so it does not run into
  * the next letter. */
 function symbol(ch: string): string {
+  if (ch.length > 1 && ch.endsWith(NOT)) return `\\not${symbol(ch.slice(0, -1))}`;
   // Mathematical italic and bold letters, Greek too (𝜋 → π).
   const plain = (ch.codePointAt(0) ?? 0) >= 0x1d400 ? ch.normalize("NFKC") : ch;
   const s = SYMBOLS[plain];
   if (s === undefined) return plainLetter(plain);
-  return /^\\[a-zA-Z]+$/.test(s) ? `${s} ` : s;
+  return /\\[a-zA-Z]+$/.test(s) ? `${s} ` : s;
 }
 
 function tidy(s: string): string {
@@ -188,7 +260,8 @@ function tidy(s: string): string {
  * subscript characters. Structure (fractions, roots) cannot be seen. */
 export function textToLatex(text: string): string {
   let out = "";
-  const chars = [...text.replace(/\s+/g, " ")];
+  // A relation with a stroke that has no character of its own stays one.
+  const chars = strokes(text.replace(/\s+/g, " ")).match(/.\u0338?/gsu) ?? [];
   for (let i = 0; i < chars.length; i++) {
     const ch = chars[i]!;
     for (const [map, mark] of [
