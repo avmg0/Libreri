@@ -52,6 +52,12 @@ export function useApplyTheme(theme: Theme, accent: string | null = null): void 
     root.classList.remove("dark", "hc");
     const classes = themeClasses(theme, systemDark);
     root.classList.add(...classes);
+    // For the opening screen, drawn before the settings are loaded.
+    try {
+      localStorage.setItem("libreri-dark", classes.includes("dark") ? "1" : "0");
+    } catch {
+      /* the system's theme is used */
+    }
     const useAccent = accent && !classes.includes("hc");
     for (const v of ["--primary", "--ring", "--accent"]) {
       if (useAccent) root.style.setProperty(v, accent);

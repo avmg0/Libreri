@@ -1,0 +1,234 @@
+/*
+ * The opening screen: Libreri's logo, its last two books falling once,
+ * then a fade to the app. Shown by index.html before the app loads; see
+ * splash.js. Plain CSS, as it is drawn before anything else is.
+ */
+#lb-splash {
+  position: fixed;
+  inset: 0;
+  z-index: 2147483647;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  background: #ffffff;
+  color: #09090b;
+  transition: opacity 0.45s ease;
+}
+.dark #lb-splash {
+  background: #09090b;
+  color: #fafafa;
+}
+#lb-splash svg {
+  width: min(200px, 34vmin);
+  height: min(200px, 34vmin);
+}
+#lb-splash.lb-gone {
+  opacity: 0;
+  pointer-events: none;
+}
+
+/* The books' fall. */
+.lb-fall {
+  transform-origin: 117px 174px;
+  transform: rotate(90deg);
+  animation: lb-fall 1.35s 0.4s linear both;
+}
+.lb-topple {
+  transform-origin: 160px 174px;
+  transform: translate(28px, -19px) rotate(-47.56deg);
+  animation: lb-topple 1.35s 0.4s linear both;
+}
+@keyframes lb-fall {
+  0% { transform: rotate(0.00deg); }
+  1% { transform: rotate(0.07deg); }
+  2% { transform: rotate(0.27deg); }
+  3% { transform: rotate(0.60deg); }
+  4% { transform: rotate(1.07deg); }
+  6% { transform: rotate(1.67deg); }
+  7% { transform: rotate(2.41deg); }
+  8% { transform: rotate(3.28deg); }
+  9% { transform: rotate(4.28deg); }
+  10% { transform: rotate(5.42deg); }
+  11% { transform: rotate(6.69deg); }
+  12% { transform: rotate(8.10deg); }
+  13% { transform: rotate(9.64deg); }
+  14% { transform: rotate(11.31deg); }
+  16% { transform: rotate(13.12deg); }
+  17% { transform: rotate(15.06deg); }
+  18% { transform: rotate(17.14deg); }
+  19% { transform: rotate(19.35deg); }
+  20% { transform: rotate(21.69deg); }
+  21% { transform: rotate(24.17deg); }
+  22% { transform: rotate(26.78deg); }
+  23% { transform: rotate(29.52deg); }
+  24% { transform: rotate(32.40deg); }
+  26% { transform: rotate(35.41deg); }
+  27% { transform: rotate(38.56deg); }
+  28% { transform: rotate(41.84deg); }
+  29% { transform: rotate(45.25deg); }
+  30% { transform: rotate(48.80deg); }
+  31% { transform: rotate(52.48deg); }
+  32% { transform: rotate(56.30deg); }
+  33% { transform: rotate(60.25deg); }
+  34% { transform: rotate(64.33deg); }
+  36% { transform: rotate(68.55deg); }
+  37% { transform: rotate(72.90deg); }
+  38% { transform: rotate(77.39deg); }
+  39% { transform: rotate(82.00deg); }
+  40% { transform: rotate(86.76deg); }
+  41% { transform: rotate(89.51deg); }
+  42% { transform: rotate(88.09deg); }
+  43% { transform: rotate(86.83deg); }
+  44% { transform: rotate(85.84deg); }
+  46% { transform: rotate(85.22deg); }
+  47% { transform: rotate(85.00deg); }
+  48% { transform: rotate(85.22deg); }
+  49% { transform: rotate(85.84deg); }
+  50% { transform: rotate(86.83deg); }
+  51% { transform: rotate(88.09deg); }
+  52% { transform: rotate(89.51deg); }
+  53% { transform: rotate(90.00deg); }
+  54% { transform: rotate(90.00deg); }
+  56% { transform: rotate(90.00deg); }
+  57% { transform: rotate(90.00deg); }
+  58% { transform: rotate(90.00deg); }
+  59% { transform: rotate(90.00deg); }
+  60% { transform: rotate(90.00deg); }
+  61% { transform: rotate(90.00deg); }
+  62% { transform: rotate(90.00deg); }
+  63% { transform: rotate(90.00deg); }
+  64% { transform: rotate(90.00deg); }
+  66% { transform: rotate(90.00deg); }
+  67% { transform: rotate(90.00deg); }
+  68% { transform: rotate(90.00deg); }
+  69% { transform: rotate(90.00deg); }
+  70% { transform: rotate(90.00deg); }
+  71% { transform: rotate(90.00deg); }
+  72% { transform: rotate(90.00deg); }
+  73% { transform: rotate(90.00deg); }
+  74% { transform: rotate(90.00deg); }
+  76% { transform: rotate(90.00deg); }
+  77% { transform: rotate(90.00deg); }
+  78% { transform: rotate(90.00deg); }
+  79% { transform: rotate(90.00deg); }
+  80% { transform: rotate(90.00deg); }
+  81% { transform: rotate(90.00deg); }
+  82% { transform: rotate(90.00deg); }
+  83% { transform: rotate(90.00deg); }
+  84% { transform: rotate(90.00deg); }
+  86% { transform: rotate(90.00deg); }
+  87% { transform: rotate(90.00deg); }
+  88% { transform: rotate(90.00deg); }
+  89% { transform: rotate(90.00deg); }
+  90% { transform: rotate(90.00deg); }
+  91% { transform: rotate(90.00deg); }
+  92% { transform: rotate(90.00deg); }
+  93% { transform: rotate(90.00deg); }
+  94% { transform: rotate(90.00deg); }
+  96% { transform: rotate(90.00deg); }
+  97% { transform: rotate(90.00deg); }
+  98% { transform: rotate(90.00deg); }
+  99% { transform: rotate(90.00deg); }
+  100% { transform: rotate(90.00deg); }
+}
+@keyframes lb-topple {
+  0% { transform: translate(0.00px, 0.00px) rotate(0.00deg); }
+  1% { transform: translate(0.00px, 0.00px) rotate(0.00deg); }
+  2% { transform: translate(0.00px, 0.00px) rotate(0.00deg); }
+  3% { transform: translate(0.00px, 0.00px) rotate(0.00deg); }
+  4% { transform: translate(0.00px, 0.00px) rotate(0.00deg); }
+  6% { transform: translate(0.00px, 0.00px) rotate(0.00deg); }
+  7% { transform: translate(0.00px, 0.00px) rotate(0.00deg); }
+  8% { transform: translate(0.00px, 0.00px) rotate(0.00deg); }
+  9% { transform: translate(0.00px, 0.00px) rotate(0.00deg); }
+  10% { transform: translate(0.00px, 0.00px) rotate(0.00deg); }
+  11% { transform: translate(0.00px, 0.00px) rotate(0.00deg); }
+  12% { transform: translate(0.00px, 0.00px) rotate(0.00deg); }
+  13% { transform: translate(0.00px, 0.00px) rotate(0.00deg); }
+  14% { transform: translate(0.00px, 0.00px) rotate(0.00deg); }
+  16% { transform: translate(0.00px, 0.00px) rotate(0.00deg); }
+  17% { transform: translate(0.00px, 0.00px) rotate(0.00deg); }
+  18% { transform: translate(0.00px, 0.00px) rotate(0.00deg); }
+  19% { transform: translate(0.00px, 0.00px) rotate(0.00deg); }
+  20% { transform: translate(1.24px, 0.00px) rotate(0.31deg); }
+  21% { transform: translate(4.07px, 0.00px) rotate(1.02deg); }
+  22% { transform: translate(6.99px, 0.00px) rotate(1.75deg); }
+  23% { transform: translate(9.99px, 0.00px) rotate(2.50deg); }
+  24% { transform: translate(13.04px, 0.00px) rotate(3.26deg); }
+  26% { transform: translate(16.14px, 0.00px) rotate(4.04deg); }
+  27% { transform: translate(19.26px, 0.00px) rotate(4.81deg); }
+  28% { transform: translate(22.36px, 0.00px) rotate(5.59deg); }
+  29% { transform: translate(25.43px, 0.00px) rotate(6.36deg); }
+  30% { transform: translate(28.00px, 0.00px) rotate(7.00deg); }
+  31% { transform: translate(28.00px, 0.00px) rotate(7.00deg); }
+  32% { transform: translate(28.00px, 0.00px) rotate(7.00deg); }
+  33% { transform: translate(28.00px, 0.00px) rotate(7.00deg); }
+  34% { transform: translate(28.00px, 0.00px) rotate(7.00deg); }
+  36% { transform: translate(28.00px, 0.00px) rotate(7.00deg); }
+  37% { transform: translate(28.00px, 0.00px) rotate(7.00deg); }
+  38% { transform: translate(28.00px, 0.00px) rotate(7.00deg); }
+  39% { transform: translate(28.00px, 0.00px) rotate(7.00deg); }
+  40% { transform: translate(28.00px, 0.00px) rotate(7.00deg); }
+  41% { transform: translate(28.00px, -0.95px) rotate(6.65deg); }
+  42% { transform: translate(28.00px, -3.80px) rotate(5.60deg); }
+  43% { transform: translate(28.00px, -6.65px) rotate(4.55deg); }
+  44% { transform: translate(28.00px, -9.50px) rotate(3.50deg); }
+  46% { transform: translate(28.00px, -12.35px) rotate(2.45deg); }
+  47% { transform: translate(28.00px, -15.20px) rotate(1.40deg); }
+  48% { transform: translate(28.00px, -18.05px) rotate(0.35deg); }
+  49% { transform: translate(28.00px, -19.00px) rotate(0.00deg); }
+  50% { transform: translate(28.00px, -19.00px) rotate(-0.01deg); }
+  51% { transform: translate(28.00px, -19.00px) rotate(-0.11deg); }
+  52% { transform: translate(28.00px, -19.00px) rotate(-0.33deg); }
+  53% { transform: translate(28.00px, -19.00px) rotate(-0.67deg); }
+  54% { transform: translate(28.00px, -19.00px) rotate(-1.14deg); }
+  56% { transform: translate(28.00px, -19.00px) rotate(-1.73deg); }
+  57% { transform: translate(28.00px, -19.00px) rotate(-2.43deg); }
+  58% { transform: translate(28.00px, -19.00px) rotate(-3.26deg); }
+  59% { transform: translate(28.00px, -19.00px) rotate(-4.21deg); }
+  60% { transform: translate(28.00px, -19.00px) rotate(-5.28deg); }
+  61% { transform: translate(28.00px, -19.00px) rotate(-6.48deg); }
+  62% { transform: translate(28.00px, -19.00px) rotate(-7.79deg); }
+  63% { transform: translate(28.00px, -19.00px) rotate(-9.23deg); }
+  64% { transform: translate(28.00px, -19.00px) rotate(-10.78deg); }
+  66% { transform: translate(28.00px, -19.00px) rotate(-12.46deg); }
+  67% { transform: translate(28.00px, -19.00px) rotate(-14.26deg); }
+  68% { transform: translate(28.00px, -19.00px) rotate(-16.18deg); }
+  69% { transform: translate(28.00px, -19.00px) rotate(-18.23deg); }
+  70% { transform: translate(28.00px, -19.00px) rotate(-20.39deg); }
+  71% { transform: translate(28.00px, -19.00px) rotate(-22.67deg); }
+  72% { transform: translate(28.00px, -19.00px) rotate(-25.08deg); }
+  73% { transform: translate(28.00px, -19.00px) rotate(-27.61deg); }
+  74% { transform: translate(28.00px, -19.00px) rotate(-30.26deg); }
+  76% { transform: translate(28.00px, -19.00px) rotate(-33.03deg); }
+  77% { transform: translate(28.00px, -19.00px) rotate(-35.92deg); }
+  78% { transform: translate(28.00px, -19.00px) rotate(-38.93deg); }
+  79% { transform: translate(28.00px, -19.00px) rotate(-42.07deg); }
+  80% { transform: translate(28.00px, -19.00px) rotate(-45.32deg); }
+  81% { transform: translate(28.00px, -19.00px) rotate(-47.73deg); }
+  82% { transform: translate(28.00px, -19.00px) rotate(-48.24deg); }
+  83% { transform: translate(28.00px, -19.00px) rotate(-48.71deg); }
+  84% { transform: translate(28.00px, -19.00px) rotate(-49.12deg); }
+  86% { transform: translate(28.00px, -19.00px) rotate(-49.44deg); }
+  87% { transform: translate(28.00px, -19.00px) rotate(-49.65deg); }
+  88% { transform: translate(28.00px, -19.00px) rotate(-49.75deg); }
+  89% { transform: translate(28.00px, -19.00px) rotate(-49.73deg); }
+  90% { transform: translate(28.00px, -19.00px) rotate(-49.59deg); }
+  91% { transform: translate(28.00px, -19.00px) rotate(-49.34deg); }
+  92% { transform: translate(28.00px, -19.00px) rotate(-48.99deg); }
+  93% { transform: translate(28.00px, -19.00px) rotate(-48.56deg); }
+  94% { transform: translate(28.00px, -19.00px) rotate(-48.07deg); }
+  96% { transform: translate(28.00px, -19.00px) rotate(-47.56deg); }
+  97% { transform: translate(28.00px, -19.00px) rotate(-47.56deg); }
+  98% { transform: translate(28.00px, -19.00px) rotate(-47.56deg); }
+  99% { transform: translate(28.00px, -19.00px) rotate(-47.56deg); }
+  100% { transform: translate(28.00px, -19.00px) rotate(-47.56deg); }
+}
+
+/* Without motion: the logo as it ends, no fall. */
+@media (prefers-reduced-motion: reduce) {
+  .lb-fall,
+  .lb-topple {
+    animation: none;
+  }
+}

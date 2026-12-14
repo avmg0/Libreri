@@ -4,8 +4,27 @@
     <meta charset="UTF-8" />
     <meta name="viewport" content="width=device-width, initial-scale=1.0" />
     <title>Libreri</title>
+    <link rel="stylesheet" href="/splash.css" />
+    <script src="/splash-theme.js"></script>
   </head>
   <body>
+    <!-- The opening screen (main window only): see public/splash.js. -->
+    <div id="lb-splash" role="img" aria-label="Libreri">
+      <svg
+        xmlns="http://www.w3.org/2000/svg"
+        viewBox="0 0 200 200"
+        fill="none"
+        stroke="currentColor"
+        stroke-width="18"
+        stroke-linecap="round"
+        aria-hidden="true"
+      >
+        <path d="M11 23V174M52 66V174M94 43V174" />
+        <path class="lb-fall" d="M117 103V174" />
+        <path class="lb-topple" d="M160 79.2V174" />
+      </svg>
+    </div>
+    <script src="/splash.js"></script>
     <div id="root"></div>
     <script type="module" src="/src/main.tsx"></script>
   </body>
